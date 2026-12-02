@@ -5,6 +5,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.CompilerServices;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -38,7 +39,11 @@ namespace NWOPC
         private bool _isUpdatingTagGroupCombo = false;
         private bool _isRefreshingTree = false;
         private bool _isOpcDaRegistered = false;
+        private bool _hasCheckedUpdateOnStartup = false;
+        private bool _isCheckingUpdate = false;
+        private string _availableUpdateUrl = UpdateCheckerService.ReleasesPageUrl;
         private DispatcherTimer _uiRefreshTimer;
+        private DispatcherTimer _autoUpdateTimer;
 
         // System Tray
         private WinForms.NotifyIcon _trayIcon;
@@ -52,6 +57,7 @@ namespace NWOPC
             InitializeComponent();
 
             Title = "NWOPC v" + AppVersionInfo.VersionString + " — By Ismail Lowkey";
+            TxtStatusBarVersion.Text = "NWOPC v" + AppVersionInfo.VersionString;
 
             _repository = new SqliteRepository();
             _runtimeManager = new PlcRuntimeManager(_repository);
@@ -84,6 +90,55 @@ namespace NWOPC
             _uiRefreshTimer.Interval = TimeSpan.FromMilliseconds(250);
             _uiRefreshTimer.Tick += UiRefreshTimer_Tick;
             _uiRefreshTimer.Start();
+
+            // Timer pengecekan update berkala setiap 30 menit (non-intrusive ke status bar bawah)
+            _autoUpdateTimer = new DispatcherTimer();
+            _autoUpdateTimer.Interval = TimeSpan.FromMinutes(30);
+            _autoUpdateTimer.Tick += AutoUpdateTimer_Tick;
+            if (MenuAutoCheckUpdate != null && MenuAutoCheckUpdate.IsChecked)
+            {
+                _autoUpdateTimer.Start();
+            }
+
+            Loaded += MainWindow_Loaded;
+        }
+
+        private async void MainWindow_Loaded(object sender, RoutedEventArgs e)
+        {
+            if (_hasCheckedUpdateOnStartup)
+            {
+                return;
+            }
+
+            _hasCheckedUpdateOnStartup = true;
+            await CheckForUpdatesAsync(isManualCheck: false);
+        }
+
+        private async void AutoUpdateTimer_Tick(object sender, EventArgs e)
+        {
+            await CheckForUpdatesAsync(isManualCheck: false);
+        }
+
+        private void MenuAutoCheckUpdate_Click(object sender, RoutedEventArgs e)
+        {
+            if (_autoUpdateTimer == null || MenuAutoCheckUpdate == null)
+            {
+                return;
+            }
+
+            if (MenuAutoCheckUpdate.IsChecked)
+            {
+                _autoUpdateTimer.Start();
+            }
+            else
+            {
+                _autoUpdateTimer.Stop();
+            }
+        }
+
+        private void BorderUpdateNotification_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+        {
+            OpenUrlInBrowser(_availableUpdateUrl);
         }
 
         private void InitializeTrayIcon()
@@ -417,11 +472,151 @@ namespace NWOPC
             win.ShowDialog();
         }
 
+        private void MenuSourceCode_Click(object sender, RoutedEventArgs e)
+        {
+            OpenUrlInBrowser(UpdateCheckerService.RepositoryUrl);
+        }
+
         private void MenuAbout_Click(object sender, RoutedEventArgs e)
         {
             AboutWindow win = new AboutWindow();
             win.Owner = this;
             win.ShowDialog();
+        }
+
+        private async void MenuCheckForUpdate_Click(object sender, RoutedEventArgs e)
+        {
+            await CheckForUpdatesAsync(isManualCheck: true);
+        }
+
+        private async Task CheckForUpdatesAsync(bool isManualCheck)
+        {
+            if (_isCheckingUpdate)
+            {
+                return;
+            }
+
+            _isCheckingUpdate = true;
+            if (MenuCheckForUpdate != null)
+            {
+                MenuCheckForUpdate.IsEnabled = false;
+            }
+
+            try
+            {
+                UpdateCheckResult result = await UpdateCheckerService.CheckForUpdateAsync();
+
+                if (!result.IsSuccess)
+                {
+                    if (isManualCheck)
+                    {
+                        MessageBox.Show(
+                            this,
+                            "Unable to check for updates right now.\n\nDetails: " + result.ErrorMessage,
+                            "Check for Update",
+                            MessageBoxButton.OK,
+                            MessageBoxImage.Warning);
+                    }
+                    return;
+                }
+
+                if (result.IsUpdateAvailable)
+                {
+                    _availableUpdateUrl = result.ReleaseUrl;
+
+                    if (TxtUpdateNotification != null)
+                    {
+                        TxtUpdateNotification.Text = "Update available (v" + result.LatestVersion + "), click here to download";
+                    }
+
+                    if (BorderUpdateNotification != null)
+                    {
+                        BorderUpdateNotification.Visibility = Visibility.Visible;
+                    }
+
+                    // Pada check otomatis (startup & berkala 30 menit), cukup tampilkan notifikasi di status bar bawah tanpa popup memaksa
+                    if (isManualCheck)
+                    {
+                        string message =
+                            "A new version of NWOPC is available!\n\n" +
+                            "Current Version : v" + result.CurrentVersion + "\n" +
+                            "Latest Version  : v" + result.LatestVersion + "\n\n" +
+                            "Would you like to open the GitHub Releases page to download it?";
+
+                        MessageBoxResult answer = MessageBox.Show(
+                            this,
+                            message,
+                            "Update Available",
+                            MessageBoxButton.YesNo,
+                            MessageBoxImage.Information);
+
+                        if (answer == MessageBoxResult.Yes)
+                        {
+                            OpenUrlInBrowser(result.ReleaseUrl);
+                        }
+                    }
+                }
+                else
+                {
+                    if (BorderUpdateNotification != null)
+                    {
+                        BorderUpdateNotification.Visibility = Visibility.Collapsed;
+                    }
+
+                    if (isManualCheck)
+                    {
+                        string upToDateMessage;
+                        if (result.HasPublishedRelease)
+                        {
+                            upToDateMessage =
+                                "You are already using the latest version of NWOPC.\n\n" +
+                                "Current Version : v" + result.CurrentVersion + "\n" +
+                                "Latest Version  : v" + result.LatestVersion;
+                        }
+                        else
+                        {
+                            upToDateMessage =
+                                "You are using NWOPC v" + result.CurrentVersion + ".\n" +
+                                "No newer release has been published on GitHub yet.";
+                        }
+
+                        MessageBox.Show(
+                            this,
+                            upToDateMessage,
+                            "Check for Update",
+                            MessageBoxButton.OK,
+                            MessageBoxImage.Information);
+                    }
+                }
+            }
+            finally
+            {
+                _isCheckingUpdate = false;
+                if (MenuCheckForUpdate != null)
+                {
+                    MenuCheckForUpdate.IsEnabled = true;
+                }
+            }
+        }
+
+        private void OpenUrlInBrowser(string url)
+        {
+            try
+            {
+                ProcessStartInfo psi = new ProcessStartInfo();
+                psi.FileName = url;
+                psi.UseShellExecute = true;
+                Process.Start(psi);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(
+                    this,
+                    "Failed to open link: " + url + "\n\n" + ex.Message,
+                    "Open Browser Error",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Error);
+            }
         }
 
         #endregion
@@ -1382,6 +1577,11 @@ namespace NWOPC
             if (_uiRefreshTimer != null)
             {
                 _uiRefreshTimer.Stop();
+            }
+
+            if (_autoUpdateTimer != null)
+            {
+                _autoUpdateTimer.Stop();
             }
 
             if (_trayIcon != null)

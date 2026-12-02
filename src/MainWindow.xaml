@@ -14,6 +14,7 @@
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
         <!-- Top Menu Bar (Row 0 - Above Banner) -->
@@ -38,12 +39,18 @@
 
                 <MenuItem Header="_Setting" Padding="8,4">
                     <MenuItem Header="OPC UA Server Setting" Click="MenuOpcUaSetting_Click"/>
+                    <Separator/>
+                    <MenuItem x:Name="MenuAutoCheckUpdate" Header="Auto Check Update (Every 30 Minutes)" IsCheckable="True" IsChecked="True" Click="MenuAutoCheckUpdate_Click"/>
                 </MenuItem>
 
                 <MenuItem Header="_About" Padding="8,4">
                     <MenuItem Header="What's New" Click="MenuWhatsNew_Click"/>
+                    <MenuItem Header="Source Code" Click="MenuSourceCode_Click"/>
+                    <Separator/>
                     <MenuItem Header="About" Click="MenuAbout_Click"/>
                 </MenuItem>
+
+                <MenuItem x:Name="MenuCheckForUpdate" Header="_Check for Update" Padding="8,4" Click="MenuCheckForUpdate_Click"/>
             </Menu>
         </Border>
 
@@ -583,5 +590,40 @@
                 </Border>
             </Grid>
         </Grid>
+
+        <!-- Bottom Status Bar (Row 3) -->
+        <Border Grid.Row="3" Background="White" BorderBrush="#E2E8F0" BorderThickness="0,1,0,0" Padding="14,5">
+            <DockPanel LastChildFill="False">
+                <TextBlock x:Name="TxtStatusBarVersion"
+                           DockPanel.Dock="Left"
+                           Text="NWOPC"
+                           FontSize="11.5"
+                           Foreground="#64748B"
+                           VerticalAlignment="Center"/>
+
+                <Border x:Name="BorderUpdateNotification"
+                        DockPanel.Dock="Right"
+                        Background="#EFF6FF"
+                        BorderBrush="#93C5FD"
+                        BorderThickness="1"
+                        CornerRadius="10"
+                        Padding="10,2"
+                        Cursor="Hand"
+                        Visibility="Collapsed"
+                        MouseLeftButtonUp="BorderUpdateNotification_MouseLeftButtonUp"
+                        ToolTip="Click to open the GitHub Releases page">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Ellipse Width="7" Height="7" Fill="#2563EB" Margin="0,0,6,0"/>
+                        <TextBlock x:Name="TxtUpdateNotification"
+                                   Text="Update available, click here to download"
+                                   FontSize="11.5"
+                                   FontWeight="SemiBold"
+                                   Foreground="#1D4ED8"
+                                   TextDecorations="Underline"
+                                   VerticalAlignment="Center"/>
+                    </StackPanel>
+                </Border>
+            </DockPanel>
+        </Border>
     </Grid>
 </Window>

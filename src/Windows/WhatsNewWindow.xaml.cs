@@ -9,6 +9,12 @@ namespace NWOPC.Windows
             InitializeComponent();
             TxtTitle.Text = "What's New in NWOPC v" + AppVersionInfo.VersionString;
             TxtNotes.Text =
+                "Version 0.5.7\r\n" +
+                "--------------------------------------------------\r\n" +
+                "- Added automatic update check on startup via GitHub Releases (ismaillowkey/NWOPC).\r\n" +
+                "- Added 'Check for Update' item to the top menu bar.\r\n" +
+                "- Added 'Source Code' submenu under About linking directly to the GitHub repository.\r\n" +
+                "\r\n" +
                 "Version 0.5.6\r\n" +
                 "--------------------------------------------------\r\n" +
                 "- Upgraded OPC DA Server browsing to full Hierarchical Address Space (PLC Group -> PLC Device -> Tag Group -> Tag), matching OPC UA.\r\n" +
