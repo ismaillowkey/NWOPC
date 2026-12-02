@@ -1,4 +1,29 @@
-# NWOPC
+# NWOPC ⚡
+
+> **Multi-PLC OPC DA Classic & OPC UA Server**  
+> *Developed by **Ismail Lowkey** | Version: **v0.5.7***
+
+[![Platform](https://img.shields.io/badge/Platform-Windows%20x86%20%7C%20x64-0078D6.svg)](https://github.com/ismaillowkey/NWOPC)
+[![.NET Framework](https://img.shields.io/badge/.NET%20Framework-4.7.2-512BD4.svg)](https://dotnet.microsoft.com)
+[![Protocol](https://img.shields.io/badge/Protocol-OPC%20DA%20%7C%20OPC%20UA-C4151C.svg)](https://github.com/ismaillowkey/NWOPC)
+[![PLC](https://img.shields.io/badge/PLC-Omron%20%7C%20Modbus-4C1.svg)](https://github.com/ismaillowkey/NWOPC)
+[![License](https://img.shields.io/badge/License-MIT-555555.svg)](https://github.com/ismaillowkey/NWOPC/blob/main/LICENSE)
+[![Support](https://img.shields.io/badge/Support-Saweria-yellow.svg)](https://saweria.co/ismaillowkey)
+
+---
+
+## 📥 Download Latest Installer
+
+Download the latest setup installer from the [GitHub Releases](https://github.com/ismaillowkey/NWOPC/releases) page:
+
+| File | Platform | Download Link |
+| :--- | :--- | :--- |
+| **NWOPC (Setup Installer)** | Windows 7 / 8 / 10 / 11 (32-bit / 64-bit) | [Download Setup (.exe)](https://github.com/ismaillowkey/NWOPC/releases/latest) |
+
+> 🔄 **Auto Update Notification**:  
+> NWOPC includes a **Check for Update** menu and non-intrusive background update checks on startup and every 30 minutes (toggleable under **Setting**), displaying a clickable notification in the bottom status bar when a new version is available.
+
+---
 
 **NWOPC** is a Windows desktop **Multi-PLC OPC DA Classic & OPC UA Server** application built in C# WPF and powered by the `NWPLC` communication library. It bridges industrial PLCs to SCADA, HMI, and OPC clients with a unified hierarchical address space, centralized SQLite storage, and zero-hassle runtime management.
 
