@@ -1,0 +1,90 @@
+# NWOPC
+
+**NWOPC** is a Windows desktop **Multi-PLC OPC DA Classic & OPC UA Server** application built in C# WPF and powered by the `NWPLC` communication library. It bridges industrial PLCs to SCADA, HMI, and OPC clients with a unified hierarchical address space, centralized SQLite storage, and zero-hassle runtime management.
+
+---
+
+## Features
+
+### Supported PLC Brands & Protocols
+- **Omron**
+  - FINS TCP
+  - FINS UDP
+  - Omron USB (direct cable connection)
+  - Omron CX-Simulator
+- **Modbus**
+  - Modbus TCP (configurable IP, Port `502`, Default Slave ID, per-tag Slave ID `1–247`, and Zero-Based Addressing)
+
+### Built-in OPC Servers
+- **OPC DA Classic Server**
+  - **ProgID**: `NWOPC.DAServer`
+  - **CLSID**: `{7E9C4B12-6A38-4D5F-A1E2-8C4F0B7D3E91}`
+  - Full **Hierarchical Address Space** (`OPC_NS_HIERARCHICAL`): `PLC Group -> PLC Device -> Tag Group -> Tag`
+  - Automatic Windows COM registration on startup and silent System Tray launch when started by an external OPC DA client (e.g., MatrikonOPC Explorer, OPC Expert, SCADA)
+- **OPC UA Server**
+  - Configurable port and endpoint via **Setting -> OPC UA Setting**
+  - Full 4-level hierarchy: `Objects -> NWOPC -> PLC Group -> PLC Device -> Tag Group -> Tag`
+  - Live auto-refresh whenever groups, PLCs, tag groups, or tags are added, edited, or deleted
+  - Persistent server certificate stored in `C:\ProgramData\NWOPC\pki` with automatic backup/restore via Windows Certificate Store (`CurrentUser\My`)
+
+### Tag & Data Type Support
+- **Data Types**: `Bool`, `Int16`, `UInt16`, `Int32`, `UInt32`, `Float`, `Double` (64-bit), and `String`
+- **Byte Order (Endianness)**: `ABCD`, `CDAB`, `BADC`, `DCBA` for `Int32`, `UInt32`, `Float`, and `Double`
+- **String Formats**: 3 NWPLC string formats (`1 Reg = 1 Char`, `2 Char Non-Swap`, `2 Char Swap`) with configurable character length
+- **Per-Tag Polling**: Customizable polling interval per tag (default `100 ms`)
+- **Bulk Management**: CSV Tag Export & Import
+
+### Storage, Runtime & Desktop Integration
+- **Centralized SQLite Database**: Stored at `C:\ProgramData\NWPLC\nwopc.db` (shared consistently across both Installer and Portable deployments)
+- **Automatic Backup**: Transaction-safe auto-backup to `C:\ProgramData\NWPLC\nwopc_backup.db` on every write, plus manual **File -> Backup Data** and **Restore Data**
+- **Runtime Control**: Start/Stop runtime from the menu bar or System Tray. Stopping runtime cleanly disconnects all PLCs and releases Omron USB handles so CX-Programmer can upload/download without conflict
+- **Single-Instance & System Tray**: Enforces a global single-instance lock; closing the window minimizes to System Tray, and re-launching brings the existing window to the foreground
+
+---
+
+## Project Structure
+
+```text
+NWOPCOmron/
+├── NWOPC.sln              # Visual Studio / .NET solution
+├── installer.nsi          # NSIS Modern UI 2 Windows Installer script
+├── run_or_publish.bat     # Interactive build, run, publish & installer helper
+├── lib/                   # Required PLC & runtime libraries (NWPLC.dll, etc.)
+└── src/
+    ├── NWOPC.csproj       # WPF application project (x86)
+    ├── app.manifest       # UAC requireAdministrator manifest
+    ├── Data/              # SQLite repository & auto-migration
+    ├── Models/            # PLC, Group, Tag, and OPC UA configuration models
+    ├── OpcDa/             # OPC DA Classic COM server & hierarchical engine
+    ├── OpcUa/             # OPC UA server engine & node manager
+    ├── Services/          # Multi-PLC runtime manager & polling engine
+    ├── Windows/           # Configuration, Tag Editor, Settings & About dialogs
+    └── picture/           # Application icon and branding assets
+```
+
+---
+
+## Building & Running
+
+### Prerequisites
+- Windows (x86/x64)
+- .NET SDK (with .NET Framework 4.7.2 targeting pack / developer pack)
+- [NSIS](https://nsis.sourceforge.io/) (`makensis.exe`) *(optional, only required to build the Windows Installer)*
+- Administrator privileges (required for HKLM OPC DA COM registration, USB access, and CX-Simulator integration)
+
+### Quick Start via Helper Script
+Double-click or run `run_or_publish.bat` from the repository root:
+- `[1] Run NWOPC` — Builds Debug and launches `NWOPC.exe` with Administrator elevation (UAC)
+- `[2] Publish NWOPC (Release)` — Publishes a clean Release build to `publish/`
+- `[3] Create Windows Installer (NSIS)` — Publishes Release and compiles `publish\SetupNWOPC_v<VERSION>_x86.exe`
+
+### Build via CLI
+```powershell
+dotnet build NWOPC.sln -c Release
+```
+
+---
+
+## Author
+
+Created by **Ismail Lowkey**.

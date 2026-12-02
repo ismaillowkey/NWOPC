@@ -1,0 +1,49 @@
+<Window x:Class="NWOPC.Windows.AboutWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="About NWOPC"
+        Width="460" SizeToContent="Height"
+        ResizeMode="NoResize"
+        WindowStartupLocation="CenterOwner"
+        Background="#F8FAFC"
+        FontFamily="Segoe UI"
+        Icon="pack://application:,,,/picture/app.ico">
+
+    <Grid Margin="18">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <Border Grid.Row="0" Background="White" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="10" Padding="18" Margin="0,0,0,14">
+            <StackPanel>
+                <Grid Margin="0,0,0,14">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+
+                    <Image Grid.Column="0" Source="pack://application:,,,/picture/logo.png" Width="72" Height="72" Stretch="Uniform" Margin="0,0,16,0"/>
+
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <TextBlock Text="NWOPC" FontSize="20" FontWeight="Bold" Foreground="#2563EB"/>
+                        <TextBlock x:Name="TxtVersion" Text="Version 0.4.1" FontSize="13" FontWeight="SemiBold" Foreground="#475569" Margin="0,2,0,0"/>
+                        <TextBlock Text="By Ismail Lowkey" FontSize="12" FontWeight="SemiBold" Foreground="#64748B" Margin="0,2,0,0"/>
+                    </StackPanel>
+                </Grid>
+
+                <TextBlock Text="Multi-PLC OPC DA &amp; OPC UA Server." FontWeight="SemiBold" Foreground="#0F172A" Margin="0,0,0,4"/>
+                <TextBlock Text="Supports Omron (FINS TCP, FINS UDP, USB Direct, CX Simulator) and Modbus TCP via NWPLC." Foreground="#475569" TextWrapping="Wrap" Margin="0,0,0,12"/>
+
+                <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="6" Padding="10,8">
+                    <StackPanel>
+                        <TextBlock Text="OPC DA ProgID: NWOPC.DAServer" FontSize="12" Foreground="#334155"/>
+                        <TextBlock Text="Storage: SQLite (ProgramData\NWPLC\nwopc.db)" FontSize="12" Foreground="#334155" Margin="0,2,0,0"/>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </Border>
+
+        <Button Grid.Row="1" Content="OK" Style="{StaticResource PrimaryButtonStyle}" Width="90" Height="34" HorizontalAlignment="Right" IsDefault="True" IsCancel="True" Click="BtnOk_Click"/>
+    </Grid>
+</Window>

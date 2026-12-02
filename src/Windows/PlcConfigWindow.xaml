@@ -1,0 +1,189 @@
+<Window x:Class="NWOPC.Windows.PlcConfigWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="PLC Device Configuration"
+        Width="520" SizeToContent="Height"
+        ResizeMode="NoResize"
+        WindowStartupLocation="CenterOwner"
+        Background="#F8FAFC"
+        FontFamily="Segoe UI"
+        Icon="pack://application:,,,/picture/app.ico">
+
+    <Grid Margin="18">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <!-- Header -->
+        <TextBlock x:Name="TxtHeader" Grid.Row="0" Text="Add PLC Device" FontSize="16" FontWeight="Bold" Foreground="#0F172A" Margin="0,0,0,14"/>
+
+        <!-- Identity Card -->
+        <Border Grid.Row="1" Background="White" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="14" Margin="0,0,0,12">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="130"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="10"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="10"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+
+                <TextBlock Grid.Row="0" Grid.Column="0" Text="PLC Name" VerticalAlignment="Center" FontWeight="SemiBold" Foreground="#334155"/>
+                <TextBox x:Name="TxtName" Grid.Row="0" Grid.Column="1" Style="{StaticResource ModernTextBoxStyle}" Height="32"/>
+
+                <TextBlock Grid.Row="2" Grid.Column="0" Text="Brand" VerticalAlignment="Center" FontWeight="SemiBold" Foreground="#334155"/>
+                <ComboBox x:Name="CmbBrand" Grid.Row="2" Grid.Column="1" Height="32" VerticalContentAlignment="Center" SelectionChanged="CmbBrand_SelectionChanged">
+                    <ComboBoxItem Content="Omron"/>
+                    <ComboBoxItem Content="Modbus"/>
+                </ComboBox>
+
+                <TextBlock Grid.Row="4" Grid.Column="0" Text="PLC Type" VerticalAlignment="Center" FontWeight="SemiBold" Foreground="#334155"/>
+                <ComboBox x:Name="CmbType" Grid.Row="4" Grid.Column="1" Height="32" VerticalContentAlignment="Center" SelectionChanged="CmbType_SelectionChanged"/>
+            </Grid>
+        </Border>
+
+        <!-- Dynamic Connection Parameters Card -->
+        <Border Grid.Row="2" Background="White" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="14" Margin="0,0,0,12">
+            <StackPanel>
+                <TextBlock x:Name="TxtConnGroupTitle" Text="FINS Network Parameters" FontSize="12" FontWeight="Bold" Foreground="#2563EB" Margin="0,0,0,10"/>
+
+                <!-- FINS Panel -->
+                <Grid x:Name="PanelFins">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="130"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="12"/>
+                        <ColumnDefinition Width="90"/>
+                        <ColumnDefinition Width="75"/>
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="10"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="10"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+
+                    <TextBlock Grid.Row="0" Grid.Column="0" Text="IP Address" VerticalAlignment="Center" Foreground="#334155"/>
+                    <TextBox x:Name="TxtIp" Grid.Row="0" Grid.Column="1" Style="{StaticResource ModernTextBoxStyle}" Height="30"/>
+                    <TextBlock Grid.Row="0" Grid.Column="3" Text="Port" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,8,0" Foreground="#334155"/>
+                    <TextBox x:Name="TxtPort" Grid.Row="0" Grid.Column="4" Style="{StaticResource ModernTextBoxStyle}" Height="30"/>
+
+                    <TextBlock Grid.Row="2" Grid.Column="0" Text="Destination Node" VerticalAlignment="Center" Foreground="#334155"/>
+                    <TextBox x:Name="TxtDestNode" Grid.Row="2" Grid.Column="1" Style="{StaticResource ModernTextBoxStyle}" Height="30"/>
+                    <TextBlock Grid.Row="2" Grid.Column="3" Text="Source Node" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,8,0" Foreground="#334155"/>
+                    <TextBox x:Name="TxtSrcNode" Grid.Row="2" Grid.Column="4" Style="{StaticResource ModernTextBoxStyle}" Height="30"/>
+
+                    <TextBlock Grid.Row="4" Grid.Column="0" Text="PLC Model" VerticalAlignment="Center" Foreground="#334155"/>
+                    <ComboBox x:Name="CmbModel" Grid.Row="4" Grid.Column="1" Grid.ColumnSpan="4" Height="30" VerticalContentAlignment="Center">
+                        <ComboBoxItem Content="CPSeries"/>
+                        <ComboBoxItem Content="CJSeries"/>
+                        <ComboBoxItem Content="CSSeries"/>
+                    </ComboBox>
+                </Grid>
+
+                <!-- USB Panel -->
+                <Grid x:Name="PanelUsb" Visibility="Collapsed">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="130"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="12"/>
+                        <ColumnDefinition Width="90"/>
+                        <ColumnDefinition Width="75"/>
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="10"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+
+                    <TextBlock Grid.Row="0" Grid.Column="0" Text="USB Device Path" VerticalAlignment="Center" Foreground="#334155"/>
+                    <TextBox x:Name="TxtUsbPath" Grid.Row="0" Grid.Column="1" Grid.ColumnSpan="4" Style="{StaticResource ModernTextBoxStyle}" Height="30"/>
+
+                    <TextBlock Grid.Row="2" Grid.Column="0" Text="Destination Node" VerticalAlignment="Center" Foreground="#334155"/>
+                    <TextBox x:Name="TxtUsbDestNode" Grid.Row="2" Grid.Column="1" Style="{StaticResource ModernTextBoxStyle}" Height="30"/>
+                    <TextBlock Grid.Row="2" Grid.Column="3" Text="Source Node" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,8,0" Foreground="#334155"/>
+                    <TextBox x:Name="TxtUsbSrcNode" Grid.Row="2" Grid.Column="4" Style="{StaticResource ModernTextBoxStyle}" Height="30"/>
+                </Grid>
+
+                <!-- CX Simulator Panel -->
+                <Border x:Name="PanelSim" Background="#F1F5F9" CornerRadius="6" Padding="10" Visibility="Collapsed">
+                    <TextBlock Text="Automatically attaches to the running Omron CX-Simulator process on this PC. No IP address or USB device path is required."
+                               Foreground="#475569" FontSize="12" TextWrapping="Wrap"/>
+                </Border>
+
+                <!-- Modbus TCP Panel -->
+                <Grid x:Name="PanelModbus" Visibility="Collapsed">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="130"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="12"/>
+                        <ColumnDefinition Width="90"/>
+                        <ColumnDefinition Width="75"/>
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="10"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+
+                    <TextBlock Grid.Row="0" Grid.Column="0" Text="IP Address" VerticalAlignment="Center" Foreground="#334155"/>
+                    <TextBox x:Name="TxtModbusIp" Grid.Row="0" Grid.Column="1" Style="{StaticResource ModernTextBoxStyle}" Height="30"/>
+                    <TextBlock Grid.Row="0" Grid.Column="3" Text="Port" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,8,0" Foreground="#334155"/>
+                    <TextBox x:Name="TxtModbusPort" Grid.Row="0" Grid.Column="4" Style="{StaticResource ModernTextBoxStyle}" Height="30"/>
+
+                    <TextBlock Grid.Row="2" Grid.Column="0" Text="Default Slave ID" VerticalAlignment="Center" Foreground="#334155"/>
+                    <TextBox x:Name="TxtModbusSlaveId" Grid.Row="2" Grid.Column="1" Style="{StaticResource ModernTextBoxStyle}" Height="30" Width="90" HorizontalAlignment="Left"/>
+                    <CheckBox x:Name="ChkZeroBased" Grid.Row="2" Grid.Column="2" Grid.ColumnSpan="3" Content="Zero-Based Addressing" VerticalAlignment="Center" Foreground="#334155"/>
+                </Grid>
+            </StackPanel>
+        </Border>
+
+        <!-- Timeout, Retry & Polling Card -->
+        <Border Grid.Row="3" Background="White" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="14" Margin="0,0,0,14">
+            <StackPanel>
+                <TextBlock Text="Timeout &amp; Retry" FontSize="12" FontWeight="Bold" Foreground="#2563EB" Margin="0,0,0,10"/>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="125"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="16"/>
+                        <ColumnDefinition Width="118"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="10"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="12"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+
+                    <TextBlock Grid.Row="0" Grid.Column="0" Text="Connect Timeout" VerticalAlignment="Center" Foreground="#334155"/>
+                    <TextBox x:Name="TxtConnectTimeout" Grid.Row="0" Grid.Column="1" Style="{StaticResource ModernTextBoxStyle}" Height="30"/>
+                    <TextBlock Grid.Row="0" Grid.Column="3" Text="Receive Timeout" VerticalAlignment="Center" Foreground="#334155"/>
+                    <TextBox x:Name="TxtReceiveTimeout" Grid.Row="0" Grid.Column="4" Style="{StaticResource ModernTextBoxStyle}" Height="30"/>
+
+                    <TextBlock Grid.Row="2" Grid.Column="0" Text="Retry Count" VerticalAlignment="Center" Foreground="#334155"/>
+                    <TextBox x:Name="TxtRetryCount" Grid.Row="2" Grid.Column="1" Style="{StaticResource ModernTextBoxStyle}" Height="30"/>
+
+                    <CheckBox x:Name="ChkIsActive" Grid.Row="4" Grid.Column="0" Grid.ColumnSpan="5" Content="Is Active (auto-start polling when Runtime is running)" FontWeight="SemiBold" Foreground="#0F172A"/>
+                </Grid>
+            </StackPanel>
+        </Border>
+
+        <!-- Action Buttons -->
+        <StackPanel Grid.Row="4" Orientation="Horizontal" HorizontalAlignment="Right">
+            <Button Content="Cancel" Style="{StaticResource SecondaryButtonStyle}" Width="90" Height="34" Margin="0,0,10,0" IsCancel="True" Click="BtnCancel_Click"/>
+            <Button Content="Save" Style="{StaticResource PrimaryButtonStyle}" Width="96" Height="34" IsDefault="True" Click="BtnSave_Click"/>
+        </StackPanel>
+    </Grid>
+</Window>

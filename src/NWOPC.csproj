@@ -1,0 +1,57 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net472</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <PlatformTarget>x86</PlatformTarget>
+    <RootNamespace>NWOPC</RootNamespace>
+    <AssemblyName>NWOPC</AssemblyName>
+    <LangVersion>latest</LangVersion>
+    <NoWarn>NU1701</NoWarn>
+    <Version>0.5.6</Version>
+    <AssemblyVersion>0.5.6.0</AssemblyVersion>
+    <FileVersion>0.5.6.0</FileVersion>
+    <ApplicationIcon>picture\app.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Resource Include="picture\app.ico" />
+    <Resource Include="picture\logo.png" />
+    <EmbeddedResource Include="picture\app.ico" LogicalName="NWOPC.picture.app.ico" />
+    <EmbeddedResource Include="picture\logo.png" LogicalName="NWOPC.picture.logo.png" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="NWPLC">
+      <HintPath>..\lib\NWPLC.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+    <Reference Include="System.IO.Ports">
+      <HintPath>..\lib\System.IO.Ports.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+    <Reference Include="Microsoft.CSharp" />
+    <Reference Include="System.Data" />
+    <Reference Include="System.Drawing" />
+    <Reference Include="System.Windows.Forms" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="System.Data.SQLite.Core" Version="1.0.119" />
+    <PackageReference Include="OPCFoundation.NetStandard.Opc.Ua.Server" Version="1.5.378.182" />
+  </ItemGroup>
+
+  <!-- Pastikan native SQLite.Interop.dll (x86 dan x64) selalu ikut ter-copy saat dotnet publish -->
+  <Target Name="EnsureSqliteInteropOnPublish" AfterTargets="Publish">
+    <ItemGroup>
+      <SqliteX86 Include="$(OutputPath)x86\SQLite.Interop.dll" />
+      <SqliteX64 Include="$(OutputPath)x64\SQLite.Interop.dll" />
+    </ItemGroup>
+    <Copy SourceFiles="@(SqliteX86)" DestinationFolder="$(PublishDir)x86" SkipUnchangedFiles="true" Condition="Exists('$(OutputPath)x86\SQLite.Interop.dll')" />
+    <Copy SourceFiles="@(SqliteX64)" DestinationFolder="$(PublishDir)x64" SkipUnchangedFiles="true" Condition="Exists('$(OutputPath)x64\SQLite.Interop.dll')" />
+  </Target>
+
+</Project>
