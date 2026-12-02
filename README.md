@@ -29,6 +29,22 @@ Download the latest setup installer from the [GitHub Releases](https://github.co
 
 ---
 
+## 📸 Screenshots
+
+### Main Dashboard & Live Tag Workstation
+![NWOPC Main Dashboard](docs/screenshots/main-dashboard.jpg)
+
+### Add / Configure PLC Device (Omron & Modbus)
+![Add PLC Device](docs/screenshots/add-plc-device.jpg)
+
+### Add / Edit OPC Tag — Numeric Data Types & Byte Order
+![Add OPC Tag Byte Order](docs/screenshots/add-tag-byte-order.jpg)
+
+### Add / Edit OPC Tag — String Format & Length
+![Add OPC Tag String](docs/screenshots/add-tag-string.jpg)
+
+---
+
 ## Features
 
 ### Supported PLC Brands & Protocols
@@ -70,7 +86,7 @@ Download the latest setup installer from the [GitHub Releases](https://github.co
 ## Project Structure
 
 ```text
-NWOPCOmron/
+NWOPC/
 ├── NWOPC.sln              # Visual Studio / .NET solution
 ├── installer.nsi          # NSIS Modern UI 2 Windows Installer script
 ├── run_or_publish.bat     # Interactive build, run, publish & installer helper
