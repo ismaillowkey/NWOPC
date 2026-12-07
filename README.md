@@ -1,7 +1,7 @@
 # NWOPC ⚡
 
 > **Multi-PLC OPC DA Classic & OPC UA Server**  
-> *Developed by **Ismail Lowkey** | Version: **v0.7.2***
+> *Developed by **Ismail Lowkey** 
 
 [![Platform](https://img.shields.io/badge/Platform-Windows%20x86%20%7C%20x64-0078D6.svg)](https://github.com/ismaillowkey/NWOPC)
 [![.NET Framework](https://img.shields.io/badge/.NET%20Framework-4.7.2-512BD4.svg)](https://dotnet.microsoft.com)
