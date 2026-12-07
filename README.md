@@ -1,12 +1,12 @@
 # NWOPC ⚡
 
 > **Multi-PLC OPC DA Classic & OPC UA Server**  
-> *Developed by **Ismail Lowkey** | Version: **v0.5.7***
+> *Developed by **Ismail Lowkey** | Version: **v0.7.2***
 
 [![Platform](https://img.shields.io/badge/Platform-Windows%20x86%20%7C%20x64-0078D6.svg)](https://github.com/ismaillowkey/NWOPC)
 [![.NET Framework](https://img.shields.io/badge/.NET%20Framework-4.7.2-512BD4.svg)](https://dotnet.microsoft.com)
 [![Protocol](https://img.shields.io/badge/Protocol-OPC%20DA%20%7C%20OPC%20UA-C4151C.svg)](https://github.com/ismaillowkey/NWOPC)
-[![PLC](https://img.shields.io/badge/PLC-Omron%20%7C%20Modbus-4C1.svg)](https://github.com/ismaillowkey/NWOPC)
+[![PLC](https://img.shields.io/badge/PLC-Omron%20%7C%20Modbus%20%7C%20Haiwell%20%7C%20Mitsubishi%20%7C%20IDEC%20%7C%20Keyence-4C1.svg)](https://github.com/ismaillowkey/NWOPC)
 [![License](https://img.shields.io/badge/License-MIT-555555.svg)](https://github.com/ismaillowkey/NWOPC/blob/main/LICENSE)
 [![Support](https://img.shields.io/badge/Support-Saweria-yellow.svg)](https://saweria.co/ismaillowkey)
 
@@ -55,6 +55,17 @@ Download the latest setup installer from the [GitHub Releases](https://github.co
   - Omron CX-Simulator
 - **Modbus**
   - Modbus TCP (configurable IP, Port `502`, Default Slave ID, per-tag Slave ID `1–247`, and Zero-Based Addressing)
+- **Haiwell**
+  - Haiwell TCP (configurable IP, Port `502`, Station ID `1–247`)
+- **Mitsubishi**
+  - Mitsubishi FX5U (MC 3E Binary TCP, Port `5007`)
+  - Mitsubishi FX3U (MC 1E Binary TCP, Port `5000`)
+  - Mitsubishi MELSEC-Q QJ71E71 (MC 3E Binary TCP & UDP, Port `5000`)
+  - Mitsubishi GX Simulator2 & GX Simulator3
+- **IDEC**
+  - IDEC MicroSmart FC6A TCP, MicroSmart 5A TCP, and Micro3 TCP (Port `502`, Station ID `1–247`)
+- **Keyence**
+  - Keyence KV Upper Link TCP & UDP (Port `8501`)
 
 ### Built-in OPC Servers
 - **OPC DA Classic Server**
@@ -67,6 +78,10 @@ Download the latest setup installer from the [GitHub Releases](https://github.co
   - Full 4-level hierarchy: `Objects -> NWOPC -> PLC Group -> PLC Device -> Tag Group -> Tag`
   - Live auto-refresh whenever groups, PLCs, tag groups, or tags are added, edited, or deleted
   - Persistent server certificate stored in `C:\ProgramData\NWOPC\pki` with automatic backup/restore via Windows Certificate Store (`CurrentUser\My`)
+
+- **Built-in OPC DA Classic Client**
+  - Accessible via **OPC DA Client -> OPC DA Classic Client**, launched in an isolated child process (`--opc-da-client`) so it never interferes with the main server
+  - Auto-discovers local OPC DA 1.0/2.0/3.0 servers, browses hierarchical & flat address spaces, monitors live values/quality/timestamps, and writes tag values directly
 
 ### Tag & Data Type Support
 - **Data Types**: `Bool`, `Int16`, `UInt16`, `Int32`, `UInt32`, `Float`, `Double` (64-bit), and `String`

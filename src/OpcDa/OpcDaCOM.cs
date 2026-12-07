@@ -27,6 +27,7 @@ namespace NWOPC.OpcDa
         public const int OPC_E_INVALIDHANDLE = unchecked((int)0xC0040001);
         public const int OPC_E_UNKNOWNITEMID = unchecked((int)0xC0040007);
         public const int OPC_E_BADTYPE = unchecked((int)0xC0040004);
+        public const int OPC_E_BADRIGHTS = unchecked((int)0xC0040006);
     }
 
     public enum OPCSERVERSTATE
@@ -441,6 +442,11 @@ namespace NWOPC.OpcDa
 
         public static bool RegisterServer(string exePath, out string error)
         {
+            return RegisterServer(exePath, out error, null);
+        }
+
+        public static bool RegisterServer(string exePath, out string error, string serviceName)
+        {
             error = string.Empty;
             try
             {
@@ -458,7 +464,7 @@ namespace NWOPC.OpcDa
                     {
                         if (root != null)
                         {
-                            RegisterInClassesKey(root, clsidStr, exePath);
+                            RegisterInClassesKey(root, clsidStr, exePath, serviceName);
                         }
                     }
                 }
@@ -474,7 +480,7 @@ namespace NWOPC.OpcDa
                     {
                         if (hklm32 != null)
                         {
-                            RegisterInClassesKey(hklm32, clsidStr, exePath);
+                            RegisterInClassesKey(hklm32, clsidStr, exePath, serviceName);
                         }
                     }
                 }
@@ -490,7 +496,7 @@ namespace NWOPC.OpcDa
                     {
                         if (hklm64 != null)
                         {
-                            RegisterInClassesKey(hklm64, clsidStr, exePath);
+                            RegisterInClassesKey(hklm64, clsidStr, exePath, serviceName);
                         }
                     }
                 }
@@ -508,7 +514,7 @@ namespace NWOPC.OpcDa
             }
         }
 
-        private static void RegisterInClassesKey(RegistryKey classesKey, string clsidStr, string exePath)
+        private static void RegisterInClassesKey(RegistryKey classesKey, string clsidStr, string exePath, string serviceName)
         {
             // Bersihkan ProgID lama agar tidak dobel di daftar OPC DA Client
             try { classesKey.DeleteSubKeyTree("NWOPC-Omron", false); } catch { }
@@ -563,7 +569,18 @@ namespace NWOPC.OpcDa
             {
                 appKey.SetValue("", OpcDaConstants.ServerDescription);
                 appKey.SetValue("AuthenticationLevel", 1, RegistryValueKind.DWord);
-                appKey.SetValue("RunAs", "Interactive User");
+                if (!string.IsNullOrWhiteSpace(serviceName))
+                {
+                    try { appKey.DeleteValue("RunAs", false); } catch { }
+                    appKey.SetValue("LocalService", serviceName);
+                    appKey.SetValue("ServiceParameters", "--service");
+                }
+                else
+                {
+                    try { appKey.DeleteValue("LocalService", false); } catch { }
+                    try { appKey.DeleteValue("ServiceParameters", false); } catch { }
+                    appKey.SetValue("RunAs", "Interactive User");
+                }
             }
 
             string exeName = Path.GetFileName(exePath);

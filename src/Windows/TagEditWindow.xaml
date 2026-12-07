@@ -117,17 +117,25 @@
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="10"/>
                         <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="10"/>
+                        <RowDefinition Height="Auto"/>
                         <RowDefinition Height="12"/>
                         <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
 
-                    <TextBlock Grid.Row="0" Grid.Column="0" Text="Polling (ms)" VerticalAlignment="Center" FontWeight="SemiBold" Foreground="#334155"/>
-                    <TextBox x:Name="TxtPollingMs" Grid.Row="0" Grid.Column="1" Style="{StaticResource ModernTextBoxStyle}" Height="30" Width="110" HorizontalAlignment="Left"/>
+                    <TextBlock Grid.Row="0" Grid.Column="0" Text="Access" VerticalAlignment="Center" FontWeight="SemiBold" Foreground="#334155"/>
+                    <ComboBox x:Name="CmbAccessMode" Grid.Row="0" Grid.Column="1" Height="30" VerticalContentAlignment="Center">
+                        <ComboBoxItem Content="Read &amp; Write" Tag="True" IsSelected="True"/>
+                        <ComboBoxItem Content="Read Only" Tag="False"/>
+                    </ComboBox>
 
-                    <TextBlock Grid.Row="2" Grid.Column="0" Text="Description" VerticalAlignment="Center" FontWeight="SemiBold" Foreground="#334155"/>
-                    <TextBox x:Name="TxtDescription" Grid.Row="2" Grid.Column="1" Style="{StaticResource ModernTextBoxStyle}" Height="30"/>
+                    <TextBlock Grid.Row="2" Grid.Column="0" Text="Polling (ms)" VerticalAlignment="Center" FontWeight="SemiBold" Foreground="#334155"/>
+                    <TextBox x:Name="TxtPollingMs" Grid.Row="2" Grid.Column="1" Style="{StaticResource ModernTextBoxStyle}" Height="30" Width="110" HorizontalAlignment="Left"/>
 
-                    <CheckBox x:Name="ChkActive" Grid.Row="4" Grid.Column="1" Content="Active (enable polling)" FontWeight="SemiBold" Foreground="#0F172A"/>
+                    <TextBlock Grid.Row="4" Grid.Column="0" Text="Description" VerticalAlignment="Center" FontWeight="SemiBold" Foreground="#334155"/>
+                    <TextBox x:Name="TxtDescription" Grid.Row="4" Grid.Column="1" Style="{StaticResource ModernTextBoxStyle}" Height="30"/>
+
+                    <CheckBox x:Name="ChkActive" Grid.Row="6" Grid.Column="1" Content="Active (enable polling)" FontWeight="SemiBold" Foreground="#0F172A"/>
                 </Grid>
             </StackPanel>
         </Border>

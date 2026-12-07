@@ -19,39 +19,72 @@
 
         <!-- Top Menu Bar (Row 0 - Above Banner) -->
         <Border Grid.Row="0" Background="White" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1">
-            <Menu Background="Transparent" Padding="8,4" FontSize="13" Foreground="#1E293B">
-                <MenuItem Header="_File" Padding="8,4">
-                    <MenuItem Header="Load Config..." Click="MenuLoadConfig_Click"/>
-                    <MenuItem Header="Save Config..." Click="MenuSaveConfig_Click"/>
-                    <Separator/>
-                    <MenuItem Header="Backup Data..." Click="MenuBackupData_Click"/>
-                    <MenuItem Header="Restore Data..." Click="MenuRestoreData_Click"/>
-                    <Separator/>
-                    <MenuItem Header="Hide to Tray" Click="MenuHideToTray_Click"/>
-                    <Separator/>
-                    <MenuItem Header="Exit" Click="MenuExit_Click"/>
-                </MenuItem>
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
 
-                <MenuItem Header="_Runtime" Padding="8,4" SubmenuOpened="MenuRuntime_SubmenuOpened">
-                    <MenuItem x:Name="MenuStartRuntime" Header="Start Runtime" Click="MenuStartRuntime_Click"/>
-                    <MenuItem x:Name="MenuStopRuntime" Header="Stop Runtime" Click="MenuStopRuntime_Click"/>
-                </MenuItem>
+                <Menu Grid.Column="0" Background="Transparent" Padding="8,4" FontSize="13" Foreground="#1E293B">
+                    <MenuItem Header="_File" Padding="8,4">
+                        <MenuItem Header="Load Config..." Click="MenuLoadConfig_Click"/>
+                        <MenuItem Header="Save Config..." Click="MenuSaveConfig_Click"/>
+                        <Separator/>
+                        <MenuItem Header="Backup Data..." Click="MenuBackupData_Click"/>
+                        <MenuItem Header="Restore Data..." Click="MenuRestoreData_Click"/>
+                        <Separator/>
+                        <MenuItem Header="Hide to Tray" Click="MenuHideToTray_Click"/>
+                        <Separator/>
+                        <MenuItem Header="Exit" Click="MenuExit_Click"/>
+                    </MenuItem>
 
-                <MenuItem Header="_Setting" Padding="8,4">
-                    <MenuItem Header="OPC UA Server Setting" Click="MenuOpcUaSetting_Click"/>
-                    <Separator/>
-                    <MenuItem x:Name="MenuAutoCheckUpdate" Header="Auto Check Update (Every 30 Minutes)" IsCheckable="True" IsChecked="True" Click="MenuAutoCheckUpdate_Click"/>
-                </MenuItem>
+                    <MenuItem Header="_Runtime" Padding="8,4" SubmenuOpened="MenuRuntime_SubmenuOpened">
+                        <MenuItem x:Name="MenuStartRuntime" Header="Start Runtime" Click="MenuStartRuntime_Click"/>
+                        <MenuItem x:Name="MenuStopRuntime" Header="Stop Runtime" Click="MenuStopRuntime_Click"/>
+                    </MenuItem>
 
-                <MenuItem Header="_About" Padding="8,4">
-                    <MenuItem Header="What's New" Click="MenuWhatsNew_Click"/>
-                    <MenuItem Header="Source Code" Click="MenuSourceCode_Click"/>
-                    <Separator/>
-                    <MenuItem Header="About" Click="MenuAbout_Click"/>
-                </MenuItem>
+                    <MenuItem Header="_Setting" Padding="8,4">
+                        <MenuItem Header="OPC UA Server Setting" Click="MenuOpcUaSetting_Click"/>
+                        <MenuItem Header="Execution Mode (GUI / Service)..." Click="MenuExecutionMode_Click"/>
+                        <Separator/>
+                        <MenuItem x:Name="MenuAutoCheckUpdate" Header="Auto Check Update (Every 30 Minutes)" IsCheckable="True" IsChecked="True" Click="MenuAutoCheckUpdate_Click"/>
+                    </MenuItem>
 
-                <MenuItem x:Name="MenuCheckForUpdate" Header="_Check for Update" Padding="8,4" Click="MenuCheckForUpdate_Click"/>
-            </Menu>
+                    <MenuItem Header="_OPC DA Client" Padding="8,4">
+                        <MenuItem Header="OPC DA Client Classic" Click="MenuOpcDaClassicClient_Click"/>
+                        <MenuItem Header="OPC DA Client UA" Click="MenuOpcUaClient_Click"/>
+                    </MenuItem>
+
+                    <MenuItem Header="_About" Padding="8,4">
+                        <MenuItem Header="What's New" Click="MenuWhatsNew_Click"/>
+                        <MenuItem Header="Source Code" Click="MenuSourceCode_Click"/>
+                        <Separator/>
+                        <MenuItem Header="About" Click="MenuAbout_Click"/>
+                    </MenuItem>
+
+                    <MenuItem x:Name="MenuCheckForUpdate" Header="_Check for Update" Padding="8,4" Click="MenuCheckForUpdate_Click"/>
+
+                    <MenuItem Header="Feedback / Report Bug" Padding="8,4" Click="MenuFeedback_Click"/>
+                </Menu>
+
+                <Border x:Name="BadgeExecutionMode"
+                        Grid.Column="1"
+                        Background="#EFF6FF"
+                        BorderBrush="#BFDBFE"
+                        BorderThickness="1"
+                        CornerRadius="12"
+                        Padding="10,4"
+                        Margin="0,0,14,0"
+                        VerticalAlignment="Center"
+                        Cursor="Hand"
+                        MouseLeftButtonDown="BadgeExecutionMode_MouseLeftButtonDown"
+                        ToolTip="Click to switch Execution Mode">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Ellipse x:Name="DotExecutionMode" Width="7" Height="7" Fill="#2563EB" Margin="0,0,6,0"/>
+                        <TextBlock x:Name="TxtExecutionMode" Text="Mode: UI (Standalone)" FontSize="11.5" FontWeight="SemiBold" Foreground="#1D4ED8"/>
+                    </StackPanel>
+                </Border>
+            </Grid>
         </Border>
 
         <!-- TOP HERO BRAND BANNER (Row 1 - Below Menu Bar) -->
@@ -145,6 +178,7 @@
                                 <MenuItem x:Name="CtxAddTagGroupFromPlc" Header="Add Tag Group" Click="BtnAddTagGroup_Click"/>
                                 <MenuItem x:Name="CtxAddTagFromPlc" Header="Add Tag" Click="BtnAddTag_Click"/>
                                 <MenuItem x:Name="CtxEditPlc" Header="Edit PLC" Click="CtxEditPlc_Click"/>
+                                <MenuItem x:Name="CtxMovePlcGroup" Header="Move to Group"/>
                                 <MenuItem x:Name="CtxStartStopPlc" Header="Stop PLC" Click="CtxStartStopPlc_Click"/>
                                 <MenuItem x:Name="CtxDeletePlc" Header="Delete PLC" Click="CtxDeletePlc_Click"/>
                                 <MenuItem x:Name="CtxAddTagFromTagGroup" Header="Add Tag" Click="BtnAddTag_Click"/>
@@ -464,6 +498,20 @@
                                   RowHeight="36"
                                   ColumnHeaderHeight="36"
                                   FontSize="12.5">
+                            <DataGrid.Resources>
+                                <ContextMenu x:Key="TagRowContextMenu">
+                                    <MenuItem Header="NSID" Click="CtxTagShowNsid_Click"/>
+                                    <MenuItem Header="Edit" Click="CtxTagEdit_Click"/>
+                                    <Separator/>
+                                    <MenuItem Header="Delete" Click="CtxTagDelete_Click"/>
+                                </ContextMenu>
+                            </DataGrid.Resources>
+                            <DataGrid.RowStyle>
+                                <Style TargetType="DataGridRow">
+                                    <EventSetter Event="PreviewMouseRightButtonDown" Handler="DgTagsRow_PreviewMouseRightButtonDown"/>
+                                    <Setter Property="ContextMenu" Value="{StaticResource TagRowContextMenu}"/>
+                                </Style>
+                            </DataGrid.RowStyle>
                             <DataGrid.ColumnHeaderStyle>
                                 <Style TargetType="DataGridColumnHeader">
                                     <Setter Property="Background" Value="#F8FAFC"/>
@@ -538,10 +586,11 @@
                                     </DataGridTextColumn.ElementStyle>
                                 </DataGridTextColumn>
                                 <DataGridTextColumn Header="Description / Comment" Binding="{Binding Description}" Width="*"/>
-                                <DataGridTemplateColumn Header="Actions" Width="136">
+                                <DataGridTemplateColumn Header="Actions" Width="192">
                                     <DataGridTemplateColumn.CellTemplate>
                                         <DataTemplate>
                                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                <Button Content="NSID" Style="{StaticResource GridInfoButtonStyle}" Margin="0,0,6,0" Click="BtnShowTagNsid_Click"/>
                                                 <Button Content="Edit" Style="{StaticResource GridEditButtonStyle}" Margin="0,0,6,0" Click="BtnEditTagRow_Click"/>
                                                 <Button Content="Delete" Style="{StaticResource GridDeleteButtonStyle}" Click="BtnDeleteTagRow_Click"/>
                                             </StackPanel>

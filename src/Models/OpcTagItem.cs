@@ -39,6 +39,7 @@ namespace NWOPC.Models
         public int PollingMs { get; set; } = 100;
         public string Description { get; set; } = string.Empty;
         public bool IsActive { get; set; } = true;
+        public bool AllowWrite { get; set; } = true;
 
         // Properti runtime untuk nilai live dan OPC
         public int ServerHandle { get; set; }
@@ -82,6 +83,7 @@ namespace NWOPC.Models
             copy.PollingMs = this.PollingMs;
             copy.Description = this.Description;
             copy.IsActive = this.IsActive;
+            copy.AllowWrite = this.AllowWrite;
             copy.ServerHandle = this.ServerHandle;
             copy.ClientHandle = this.ClientHandle;
             copy.Value = this.Value;
@@ -98,5 +100,14 @@ namespace NWOPC.Models
         public bool AutoStart { get; set; } = true;
         public int Port { get; set; } = 48400;
         public string EndpointPath { get; set; } = "nwopc";
+
+        // Authentication & Security
+        public bool AllowAnonymous { get; set; } = true;
+        public bool AllowUserName { get; set; } = false;
+        public string AuthUsername { get; set; } = "admin";
+        public string AuthPassword { get; set; } = string.Empty;
+        public bool AllowSecurityNone { get; set; } = true;
+        public bool AllowSecuritySignAndEncrypt { get; set; } = true;
+        public bool AutoAcceptUntrustedCerts { get; set; } = true;
     }
 }

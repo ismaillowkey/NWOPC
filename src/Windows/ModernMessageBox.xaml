@@ -1,0 +1,165 @@
+<Window x:Class="NWOPC.Windows.ModernMessageBox"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        ResizeMode="NoResize"
+        SizeToContent="WidthAndHeight"
+        MinWidth="380"
+        MaxWidth="520"
+        ShowInTaskbar="False"
+        FontFamily="Segoe UI"
+        Icon="pack://application:,,,/picture/app.ico"
+        KeyDown="Window_KeyDown">
+
+    <Border Margin="16"
+            Background="White"
+            BorderBrush="#CBD5E1"
+            BorderThickness="1"
+            CornerRadius="10">
+        <Border.Effect>
+            <DropShadowEffect BlurRadius="18" ShadowDepth="4" Opacity="0.18" Color="#0F172A"/>
+        </Border.Effect>
+
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+
+            <!-- Header (Draggable) -->
+            <Border Grid.Row="0"
+                    Background="Transparent"
+                    Padding="20,14,14,10"
+                    MouseLeftButtonDown="Header_MouseLeftButtonDown">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+
+                    <TextBlock x:Name="TxtTitle"
+                               Grid.Column="0"
+                               Text="NWOPC"
+                               FontSize="14"
+                               FontWeight="Bold"
+                               Foreground="#0F172A"
+                               VerticalAlignment="Center"
+                               TextTrimming="CharacterEllipsis"/>
+
+                    <Button x:Name="BtnCloseX"
+                            Grid.Column="1"
+                            Width="26"
+                            Height="26"
+                            Cursor="Hand"
+                            Background="Transparent"
+                            BorderThickness="0"
+                            Click="BtnCloseX_Click">
+                        <Button.Template>
+                            <ControlTemplate TargetType="Button">
+                                <Border x:Name="CloseBg" Background="Transparent" CornerRadius="5">
+                                    <Path Data="M 4,4 L 12,12 M 12,4 L 4,12"
+                                          Stroke="#64748B"
+                                          StrokeThickness="1.6"
+                                          StrokeStartLineCap="Round"
+                                          StrokeEndLineCap="Round"
+                                          Width="16"
+                                          Height="16"
+                                          HorizontalAlignment="Center"
+                                          VerticalAlignment="Center"/>
+                                </Border>
+                                <ControlTemplate.Triggers>
+                                    <Trigger Property="IsMouseOver" Value="True">
+                                        <Setter TargetName="CloseBg" Property="Background" Value="#F1F5F9"/>
+                                    </Trigger>
+                                </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </Button.Template>
+                    </Button>
+                </Grid>
+            </Border>
+
+            <!-- Body -->
+            <Grid Grid.Row="1" Margin="20,4,20,20">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+
+                <Border x:Name="IconBadge"
+                        Grid.Column="0"
+                        Width="38"
+                        Height="38"
+                        CornerRadius="19"
+                        Background="#EFF6FF"
+                        VerticalAlignment="Top"
+                        Margin="0,0,14,0">
+                    <Path x:Name="IconPath"
+                          Width="18"
+                          Height="18"
+                          Stretch="Uniform"
+                          StrokeThickness="2"
+                          StrokeStartLineCap="Round"
+                          StrokeEndLineCap="Round"
+                          StrokeLineJoin="Round"
+                          HorizontalAlignment="Center"
+                          VerticalAlignment="Center"/>
+                </Border>
+
+                <TextBlock x:Name="TxtMessage"
+                           Grid.Column="1"
+                           Text=""
+                           FontSize="13"
+                           Foreground="#334155"
+                           LineHeight="20"
+                           TextWrapping="Wrap"
+                           VerticalAlignment="Center"/>
+            </Grid>
+
+            <!-- Footer Actions -->
+            <Border Grid.Row="2"
+                    Background="#F8FAFC"
+                    BorderBrush="#E2E8F0"
+                    BorderThickness="0,1,0,0"
+                    CornerRadius="0,0,10,10"
+                    Padding="20,12">
+                <StackPanel x:Name="PanelButtons"
+                            Orientation="Horizontal"
+                            HorizontalAlignment="Right">
+                    <Button x:Name="BtnCancel"
+                            Content="Cancel"
+                            Style="{StaticResource SecondaryButtonStyle}"
+                            MinWidth="84"
+                            Height="32"
+                            Margin="0,0,8,0"
+                            Visibility="Collapsed"
+                            Click="BtnCancel_Click"/>
+                    <Button x:Name="BtnNo"
+                            Content="No"
+                            Style="{StaticResource SecondaryButtonStyle}"
+                            MinWidth="84"
+                            Height="32"
+                            Margin="0,0,8,0"
+                            Visibility="Collapsed"
+                            Click="BtnNo_Click"/>
+                    <Button x:Name="BtnYes"
+                            Content="Yes"
+                            Style="{StaticResource PrimaryButtonStyle}"
+                            MinWidth="84"
+                            Height="32"
+                            Visibility="Collapsed"
+                            Click="BtnYes_Click"/>
+                    <Button x:Name="BtnOk"
+                            Content="OK"
+                            Style="{StaticResource PrimaryButtonStyle}"
+                            MinWidth="84"
+                            Height="32"
+                            Visibility="Collapsed"
+                            Click="BtnOk_Click"/>
+                </StackPanel>
+            </Border>
+        </Grid>
+    </Border>
+</Window>

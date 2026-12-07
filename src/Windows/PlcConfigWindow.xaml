@@ -43,6 +43,10 @@
                 <ComboBox x:Name="CmbBrand" Grid.Row="2" Grid.Column="1" Height="32" VerticalContentAlignment="Center" SelectionChanged="CmbBrand_SelectionChanged">
                     <ComboBoxItem Content="Omron"/>
                     <ComboBoxItem Content="Modbus"/>
+                    <ComboBoxItem Content="Haiwell"/>
+                    <ComboBoxItem Content="Mitsubishi"/>
+                    <ComboBoxItem Content="IDEC"/>
+                    <ComboBoxItem Content="Keyence"/>
                 </ComboBox>
 
                 <TextBlock Grid.Row="4" Grid.Column="0" Text="PLC Type" VerticalAlignment="Center" FontWeight="SemiBold" Foreground="#334155"/>
@@ -143,6 +147,110 @@
                     <TextBlock Grid.Row="2" Grid.Column="0" Text="Default Slave ID" VerticalAlignment="Center" Foreground="#334155"/>
                     <TextBox x:Name="TxtModbusSlaveId" Grid.Row="2" Grid.Column="1" Style="{StaticResource ModernTextBoxStyle}" Height="30" Width="90" HorizontalAlignment="Left"/>
                     <CheckBox x:Name="ChkZeroBased" Grid.Row="2" Grid.Column="2" Grid.ColumnSpan="3" Content="Zero-Based Addressing" VerticalAlignment="Center" Foreground="#334155"/>
+                </Grid>
+
+                <!-- Haiwell TCP Panel -->
+                <Grid x:Name="PanelHaiwell" Visibility="Collapsed">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="130"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="12"/>
+                        <ColumnDefinition Width="90"/>
+                        <ColumnDefinition Width="75"/>
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="10"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+
+                    <TextBlock Grid.Row="0" Grid.Column="0" Text="IP Address" VerticalAlignment="Center" Foreground="#334155"/>
+                    <TextBox x:Name="TxtHaiwellIp" Grid.Row="0" Grid.Column="1" Style="{StaticResource ModernTextBoxStyle}" Height="30"/>
+                    <TextBlock Grid.Row="0" Grid.Column="3" Text="Port" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,8,0" Foreground="#334155"/>
+                    <TextBox x:Name="TxtHaiwellPort" Grid.Row="0" Grid.Column="4" Style="{StaticResource ModernTextBoxStyle}" Height="30"/>
+
+                    <TextBlock Grid.Row="2" Grid.Column="0" Text="Station ID" VerticalAlignment="Center" Foreground="#334155"/>
+                    <TextBox x:Name="TxtHaiwellStationId" Grid.Row="2" Grid.Column="1" Style="{StaticResource ModernTextBoxStyle}" Height="30" Width="90" HorizontalAlignment="Left"/>
+                </Grid>
+
+                <!-- Mitsubishi Ethernet Panel (FX5U / FX3U / MELSEC-Q) -->
+                <Grid x:Name="PanelMitsubishiEth" Visibility="Collapsed">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="130"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="12"/>
+                        <ColumnDefinition Width="90"/>
+                        <ColumnDefinition Width="75"/>
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+
+                    <TextBlock Grid.Row="0" Grid.Column="0" Text="IP Address" VerticalAlignment="Center" Foreground="#334155"/>
+                    <TextBox x:Name="TxtMitsuIp" Grid.Row="0" Grid.Column="1" Style="{StaticResource ModernTextBoxStyle}" Height="30"/>
+                    <TextBlock Grid.Row="0" Grid.Column="3" Text="Port" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,8,0" Foreground="#334155"/>
+                    <TextBox x:Name="TxtMitsuPort" Grid.Row="0" Grid.Column="4" Style="{StaticResource ModernTextBoxStyle}" Height="30"/>
+                </Grid>
+
+                <!-- Mitsubishi GX Simulator Panel (GX Simulator2 / GX Simulator3) -->
+                <StackPanel x:Name="PanelMitsubishiSim" Visibility="Collapsed">
+                    <Grid Margin="0,0,0,10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="130"/>
+                            <ColumnDefinition Width="90"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Text="Logical Station" VerticalAlignment="Center" Foreground="#334155"/>
+                        <TextBox x:Name="TxtMitsuLogicalStation" Grid.Column="1" Style="{StaticResource ModernTextBoxStyle}" Height="30"/>
+                    </Grid>
+                    <Border Background="#F1F5F9" CornerRadius="6" Padding="10">
+                        <TextBlock x:Name="TxtMitsuSimInfo"
+                                   Text="Automatically attaches to the running Mitsubishi GX Simulator process on this PC. No IP address is required."
+                                   Foreground="#475569" FontSize="12" TextWrapping="Wrap"/>
+                    </Border>
+                </StackPanel>
+
+                <!-- IDEC TCP Panel (FC6A / MicroSmart 5A / Micro3) -->
+                <Grid x:Name="PanelIdec" Visibility="Collapsed">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="130"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="12"/>
+                        <ColumnDefinition Width="90"/>
+                        <ColumnDefinition Width="75"/>
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="10"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+
+                    <TextBlock Grid.Row="0" Grid.Column="0" Text="IP Address" VerticalAlignment="Center" Foreground="#334155"/>
+                    <TextBox x:Name="TxtIdecIp" Grid.Row="0" Grid.Column="1" Style="{StaticResource ModernTextBoxStyle}" Height="30"/>
+                    <TextBlock Grid.Row="0" Grid.Column="3" Text="Port" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,8,0" Foreground="#334155"/>
+                    <TextBox x:Name="TxtIdecPort" Grid.Row="0" Grid.Column="4" Style="{StaticResource ModernTextBoxStyle}" Height="30"/>
+
+                    <TextBlock Grid.Row="2" Grid.Column="0" Text="Station ID" VerticalAlignment="Center" Foreground="#334155"/>
+                    <TextBox x:Name="TxtIdecStationId" Grid.Row="2" Grid.Column="1" Style="{StaticResource ModernTextBoxStyle}" Height="30" Width="90" HorizontalAlignment="Left"/>
+                </Grid>
+
+                <!-- Keyence Ethernet Panel (KV Upper Link TCP / UDP) -->
+                <Grid x:Name="PanelKeyence" Visibility="Collapsed">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="130"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="12"/>
+                        <ColumnDefinition Width="90"/>
+                        <ColumnDefinition Width="75"/>
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+
+                    <TextBlock Grid.Row="0" Grid.Column="0" Text="IP Address" VerticalAlignment="Center" Foreground="#334155"/>
+                    <TextBox x:Name="TxtKeyenceIp" Grid.Row="0" Grid.Column="1" Style="{StaticResource ModernTextBoxStyle}" Height="30"/>
+                    <TextBlock Grid.Row="0" Grid.Column="3" Text="Port" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,8,0" Foreground="#334155"/>
+                    <TextBox x:Name="TxtKeyencePort" Grid.Row="0" Grid.Column="4" Style="{StaticResource ModernTextBoxStyle}" Height="30"/>
                 </Grid>
             </StackPanel>
         </Border>

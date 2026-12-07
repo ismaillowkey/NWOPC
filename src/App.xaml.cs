@@ -1,9 +1,13 @@
 using System;
+using System.Diagnostics;
 using System.IO;
+using System.ServiceProcess;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using NWOPC.OpcDa;
+using NWOPC.Services;
+using NWOPC.Windows;
 
 namespace NWOPC
 {
@@ -19,6 +23,92 @@ namespace NWOPC
 
         protected override void OnStartup(StartupEventArgs e)
         {
+            if (HasLaunchFlag(e.Args, "--service"))
+            {
+                ServiceBase.Run(new NwOpcWindowsService());
+                Shutdown(0);
+                return;
+            }
+
+            if (HasLaunchFlag(e.Args, "--service-enable"))
+            {
+                string err;
+                string exePath = Process.GetCurrentProcess().MainModule.FileName;
+                bool ok = WindowsServiceController.ExecuteEnableServiceInternal(exePath, out err);
+                Shutdown(ok ? 0 : 1);
+                return;
+            }
+
+            if (HasLaunchFlag(e.Args, "--service-disable"))
+            {
+                string err;
+                string exePath = Process.GetCurrentProcess().MainModule.FileName;
+                bool ok = WindowsServiceController.ExecuteDisableServiceInternal(exePath, out err);
+                Shutdown(ok ? 0 : 1);
+                return;
+            }
+
+            if (HasLaunchFlag(e.Args, "--service-stop"))
+            {
+                string err;
+                bool ok = WindowsServiceController.ExecuteStopServiceOnlyInternal(out err);
+                Shutdown(ok ? 0 : 1);
+                return;
+            }
+
+            if (IsOpcUaClientArgs(e.Args))
+            {
+                base.OnStartup(e);
+                ShutdownMode = ShutdownMode.OnMainWindowClose;
+
+                DispatcherUnhandledException += (sender, args) =>
+                {
+                    ReportFatalError("OPC UA Client UI Error", args.Exception);
+                    args.Handled = true;
+                };
+
+                try
+                {
+                    OpcUaClientWindow uaWin = new OpcUaClientWindow();
+                    MainWindow = uaWin;
+                    uaWin.Show();
+                    return;
+                }
+                catch (Exception ex)
+                {
+                    ReportFatalError("OPC UA Client Startup Error", ex);
+                    Shutdown(1);
+                    return;
+                }
+            }
+
+            if (IsOpcDaClientArgs(e.Args))
+            {
+                base.OnStartup(e);
+                ShutdownMode = ShutdownMode.OnMainWindowClose;
+
+                DispatcherUnhandledException += (sender, args) =>
+                {
+                    ReportFatalError("OPC DA Client UI Error", args.Exception);
+                    args.Handled = true;
+                };
+
+                try
+                {
+                    OpcRegistryHelper.InitializeComSecurity();
+                    OpcDaClientWindow clientWin = new OpcDaClientWindow();
+                    MainWindow = clientWin;
+                    clientWin.Show();
+                    return;
+                }
+                catch (Exception ex)
+                {
+                    ReportFatalError("OPC DA Client Startup Error", ex);
+                    Shutdown(1);
+                    return;
+                }
+            }
+
             bool isComAutoLaunch = IsComLaunchArgs(e.Args);
 
             // Cek single instance sebelum membuat UI atau menjalankan server OPC
@@ -73,6 +163,36 @@ namespace NWOPC
                 ReleaseSingleInstance();
                 Shutdown(1);
             }
+        }
+
+        private static bool IsOpcUaClientArgs(string[] args)
+        {
+            return HasLaunchFlag(args, "--opc-ua-client");
+        }
+
+        private static bool IsOpcDaClientArgs(string[] args)
+        {
+            return HasLaunchFlag(args, "--opc-da-client");
+        }
+
+        private static bool HasLaunchFlag(string[] args, string flag)
+        {
+            if (args == null || args.Length == 0)
+            {
+                return false;
+            }
+
+            for (int i = 0; i < args.Length; i++)
+            {
+                string arg = args[i];
+                if (!string.IsNullOrWhiteSpace(arg) &&
+                    string.Equals(arg.Trim(), flag, StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         private static bool IsComLaunchArgs(string[] args)
@@ -279,7 +399,7 @@ namespace NWOPC
                 // Abaikan jika gagal menulis file log
             }
 
-            MessageBox.Show(
+            ModernMessageBox.Show(
                 title + ":\n\n" + shortMsg + "\n\nFull details saved to data\\error.log",
                 "NWOPC Error",
                 MessageBoxButton.OK,

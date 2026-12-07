@@ -9,6 +9,42 @@ namespace NWOPC.Windows
             InitializeComponent();
             TxtTitle.Text = "What's New in NWOPC v" + AppVersionInfo.VersionString;
             TxtNotes.Text =
+                "Version 0.7.2\r\n" +
+                "--------------------------------------------------\r\n" +
+                "- Added Dual-Mode Execution (Standalone GUI vs Windows Service) via Setting -> Execution Mode, with top-right mode badge, Stop Service controls, and full backwards compatibility.\r\n" +
+                "- Added OPC UA Client under OPC DA Client -> OPC DA Client UA with certificate trust prompt, Event Log, and Bool ON/OFF write controls.\r\n" +
+                "- Added OPC UA Server Authentication (Anonymous / Username & Password) and Security Policy settings.\r\n" +
+                "- Added Read & Write / Read Only tag access control, Move to Group, table row context menu, and modern UI styling.\r\n" +
+                "- Improved NSIS installer to stop, update binary path, and restart NWOPCService automatically during upgrades, and faster non-blocking UI startup.\r\n" +
+                "\r\n" +
+                "Version 0.7.1\r\n" +
+                "--------------------------------------------------\r\n" +
+                "- Added built-in OPC DA Client Classic and OPC DA Client UA (Menu -> OPC DA Client) running in isolated child processes, complete with Event Log, Bool ON/OFF radio buttons, and certificate trust prompt.\r\n" +
+                "- Added Dual-Mode Execution (Standalone GUI vs Windows Service) via Setting -> Execution Mode, keeping full backwards compatibility with existing installations.\r\n" +
+                "- Added OPC UA Server Authentication (Anonymous / Username & Password) and Security Policy settings in Setting -> OPC UA Server Setting.\r\n" +
+                "- Added Read & Write / Read Only access control per tag, enforced across PLC Runtime, OPC DA Server, and OPC UA Server.\r\n" +
+                "- Added Move to Group on PLC right-click menu, right-click context menu on table rows, tray Exit confirmation, and modern UI styling for dialogs, menus, and controls.\r\n" +
+                "- Improved SCADA compatibility: OPC UA write error reporting, OPC DA IOPCAsyncIO2 callbacks, COM registration verification, and write priority over polling.\r\n" +
+                "\r\n" +
+                "Version 0.6.3\r\n" +
+                "--------------------------------------------------\r\n" +
+                "- Fixed CLIPBRD_E_CANT_OPEN error when clicking Copy on the OPC UA NodeId (NSID) popup by adding automatic clipboard retry.\r\n" +
+                "\r\n" +
+                "Version 0.6.2\r\n" +
+                "--------------------------------------------------\r\n" +
+                "- Upgraded OPC UA Address Space to permanent Numeric NodeIds derived from SQLite database IDs (immune to group/PLC/tag renames).\r\n" +
+                "- In-place OPC UA node updates keep active client subscriptions alive when renaming or moving tags/groups.\r\n" +
+                "- Added 'NSID' button on every tag row with a one-click Copy popup showing the exact OPC UA NodeId.\r\n" +
+                "- Added 'Feedback / Report Bug' tab to the top menu bar.\r\n" +
+                "\r\n" +
+                "Version 0.6.1\r\n" +
+                "--------------------------------------------------\r\n" +
+                "- Added Haiwell brand support: Haiwell TCP (IP, Port 502, Station ID).\r\n" +
+                "- Added Mitsubishi brand support: FX5U (MC 3E TCP), FX3U (MC 1E TCP), MELSEC-Q (QJ71E71 TCP & UDP), GX Simulator2, and GX Simulator3.\r\n" +
+                "- Added IDEC brand support: MicroSmart FC6A TCP, MicroSmart 5A TCP, and Micro3 TCP.\r\n" +
+                "- Added Keyence brand support: KV Upper Link TCP & UDP (Port 8501).\r\n" +
+                "- Added periodic 30-minute background update check option (Setting -> Auto Check Update) with non-intrusive bottom status bar notification.\r\n" +
+                "\r\n" +
                 "Version 0.5.7\r\n" +
                 "--------------------------------------------------\r\n" +
                 "- Added automatic update check on startup via GitHub Releases (ismaillowkey/NWOPC).\r\n" +

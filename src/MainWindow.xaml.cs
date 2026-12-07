@@ -38,7 +38,7 @@ namespace NWOPC
         private bool _isTagGroupNodeSelected = false;
         private bool _isUpdatingTagGroupCombo = false;
         private bool _isRefreshingTree = false;
-        private bool _isOpcDaRegistered = false;
+        private bool _isOpcDaRegistered = true;
         private bool _hasCheckedUpdateOnStartup = false;
         private bool _isCheckingUpdate = false;
         private string _availableUpdateUrl = UpdateCheckerService.ReleasesPageUrl;
@@ -51,6 +51,14 @@ namespace NWOPC
         private WinForms.ToolStripMenuItem _trayStartRuntime;
         private WinForms.ToolStripMenuItem _trayStopRuntime;
         private bool _allowRealExit = false;
+
+        // Dual-Mode (Standalone GUI vs Windows Service)
+        private bool _isServiceMode = false;
+        private readonly NwOpcPipeClient _pipeClient = new NwOpcPipeClient();
+        private ServiceRuntimeSnapshot _lastServiceSnapshot;
+        private long _lastServiceLogSeq = 0;
+        private bool _isSyncingSnapshot = false;
+        private bool _backendStartupInitialized = false;
 
         public MainWindow()
         {
@@ -68,22 +76,13 @@ namespace NWOPC
             DgTags.ItemsSource = _tagViewModels;
 
             InitializeTrayIcon();
-            CheckAndEnsureOpcDaRegistrationOnStartup();
-
-            // Mulai OPC DA Server secara otomatis
-            _opcDaEngine.StartServer();
-
-            // Mulai OPC UA Server jika diaktifkan & auto-start
-            OpcUaSettings uaSettings = _repository.GetOpcUaSettings();
-            if (uaSettings.Enabled && uaSettings.AutoStart)
-            {
-                _ = _opcUaEngine.StartServerAsync(uaSettings.Port, uaSettings.EndpointPath);
-            }
+            _isServiceMode = _repository.GetIsWindowsServiceMode();
 
             RefreshPlcList();
             SelectFirstAvailablePlc();
 
             UpdateRuntimeMenuState();
+            RefreshExecutionModeBadge();
             RefreshOpcDaBanner();
 
             _uiRefreshTimer = new DispatcherTimer();
@@ -101,6 +100,74 @@ namespace NWOPC
             }
 
             Loaded += MainWindow_Loaded;
+
+            // Jalankan inisialisasi COM/OPC/Service setelah window tampil agar UI langsung muncul tanpa delay
+            Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, new Action(() =>
+            {
+                _ = InitializeBackendOnStartupAsync();
+            }));
+        }
+
+        private async Task InitializeBackendOnStartupAsync()
+        {
+            if (_backendStartupInitialized)
+            {
+                return;
+            }
+            _backendStartupInitialized = true;
+
+            string exePath = GetCurrentExePath();
+
+            if (!_isServiceMode)
+            {
+                await Task.Run(() =>
+                {
+                    CheckAndEnsureOpcDaRegistrationOnStartup();
+                    _opcDaEngine.StartServer();
+                });
+
+                OpcUaSettings uaSettings = _repository.GetOpcUaSettings();
+                if (uaSettings.Enabled && uaSettings.AutoStart)
+                {
+                    _ = _opcUaEngine.StartServerAsync(uaSettings);
+                }
+            }
+            else
+            {
+                Tuple<bool, bool, string> svcCheck = await Task.Run(() =>
+                {
+                    bool reg = OpcRegistryHelper.IsServerRegistered(exePath);
+                    if (!reg)
+                    {
+                        string regErr;
+                        OpcRegistryHelper.RegisterServer(exePath, out regErr, NwOpcIpcConstants.WindowsServiceName);
+                        reg = OpcRegistryHelper.IsServerRegistered(exePath);
+                    }
+
+                    if (WindowsServiceController.IsServiceRunning())
+                    {
+                        return Tuple.Create(reg, true, string.Empty);
+                    }
+                    string err;
+                    bool started = WindowsServiceController.EnableWindowsServiceMode(exePath, out err);
+                    return Tuple.Create(reg, started, err);
+                });
+
+                _isOpcDaRegistered = svcCheck.Item1;
+                if (!svcCheck.Item2)
+                {
+                    ModernMessageBox.Show(
+                        "NWOPC Windows Service is not running and could not be started:\n\n" + svcCheck.Item3 +
+                        "\n\nYou can switch back to Standalone mode via Setting -> Execution Mode.",
+                        "Windows Service",
+                        MessageBoxButton.OK,
+                        MessageBoxImage.Warning);
+                }
+            }
+
+            UpdateRuntimeMenuState();
+            RefreshExecutionModeBadge();
+            RefreshOpcDaBanner();
         }
 
         private async void MainWindow_Loaded(object sender, RoutedEventArgs e)
@@ -149,14 +216,14 @@ namespace NWOPC
 
             _trayStartRuntime = new WinForms.ToolStripMenuItem("Start Runtime", null, (s, e) => Dispatcher.Invoke(() =>
             {
-                _runtimeManager.StartRuntime();
+                StartActiveRuntime();
                 UpdateRuntimeMenuState();
                 RefreshPlcStatusBindings();
             }));
 
             _trayStopRuntime = new WinForms.ToolStripMenuItem("Stop Runtime", null, (s, e) => Dispatcher.Invoke(() =>
             {
-                _runtimeManager.StopRuntime();
+                StopActiveRuntime();
                 UpdateRuntimeMenuState();
                 RefreshPlcStatusBindings();
             }));
@@ -203,8 +270,53 @@ namespace NWOPC
 
         private void ExitFromTray()
         {
-            _allowRealExit = true;
-            Close();
+            ConfirmAndExit();
+        }
+
+        private void ConfirmAndExit()
+        {
+            if (_isServiceMode && WindowsServiceController.IsServiceRunning())
+            {
+                MessageBoxResult confirmSvc = ModernMessageBox.Show(
+                    "NWOPC is running in Windows Service mode.\n\n" +
+                    "• Yes: Close Monitor GUI only (keep Windows Service running)\n" +
+                    "• No: Stop Windows Service and Exit completely\n" +
+                    "• Cancel: Stay open",
+                    "Confirm Exit NWOPC",
+                    MessageBoxButton.YesNoCancel,
+                    MessageBoxImage.Warning);
+
+                if (confirmSvc == MessageBoxResult.Cancel)
+                {
+                    return;
+                }
+
+                if (confirmSvc == MessageBoxResult.No)
+                {
+                    string err;
+                    if (!WindowsServiceController.StopServiceOnly(GetCurrentExePath(), out err))
+                    {
+                        ModernMessageBox.Show("Failed to stop Windows Service:\n\n" + err, "Stop Service Error", MessageBoxButton.OK, MessageBoxImage.Error);
+                        return;
+                    }
+                }
+
+                _allowRealExit = true;
+                Close();
+                return;
+            }
+
+            MessageBoxResult confirm = ModernMessageBox.Show(
+                "Are you sure you want to exit NWOPC?\n\nAll active PLC connections, OPC DA Server, and OPC UA Server will be completely stopped.",
+                "Confirm Exit NWOPC",
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Warning);
+
+            if (confirm == MessageBoxResult.Yes)
+            {
+                _allowRealExit = true;
+                Close();
+            }
         }
 
         #region Startup OPC DA Registration Check
@@ -225,7 +337,7 @@ namespace NWOPC
 
             if (!regOk || !_isOpcDaRegistered)
             {
-                MessageBox.Show(
+                ModernMessageBox.Show(
                     "OPC DA Server '" + OpcDaConstants.ProgId + "' is not registered in Windows Registry and automatic registration failed.\n\n" +
                     "Detail: " + regErr + "\n\n" +
                     "Please click 'Register in Windows' or run as Administrator.",
@@ -263,17 +375,18 @@ namespace NWOPC
                     _runtimeManager.StopAllPlcs();
                     _repository.LoadConfigBackup(ofd.FileName);
                     _runtimeManager.ReloadFromDatabase();
+                    NotifyServiceReloadIfNeeded();
 
                     _selectedGroupId = -1;
                     _selectedPlcId = -1;
                     RefreshPlcList();
                     SelectFirstAvailablePlc();
 
-                    MessageBox.Show("Configuration loaded successfully.", "Load Config", MessageBoxButton.OK, MessageBoxImage.Information);
+                    ModernMessageBox.Show("Configuration loaded successfully.", "Load Config", MessageBoxButton.OK, MessageBoxImage.Information);
                 }
                 catch (Exception ex)
                 {
-                    MessageBox.Show("Failed to load config: " + ex.Message, "Error", MessageBoxButton.OK, MessageBoxImage.Error);
+                    ModernMessageBox.Show("Failed to load config: " + ex.Message, "Error", MessageBoxButton.OK, MessageBoxImage.Error);
                 }
             }
         }
@@ -291,11 +404,11 @@ namespace NWOPC
                 try
                 {
                     _repository.SaveConfigBackup(sfd.FileName);
-                    MessageBox.Show("Configuration saved to:\n" + sfd.FileName, "Save Config", MessageBoxButton.OK, MessageBoxImage.Information);
+                    ModernMessageBox.Show("Configuration saved to:\n" + sfd.FileName, "Save Config", MessageBoxButton.OK, MessageBoxImage.Information);
                 }
                 catch (Exception ex)
                 {
-                    MessageBox.Show("Failed to save config: " + ex.Message, "Error", MessageBoxButton.OK, MessageBoxImage.Error);
+                    ModernMessageBox.Show("Failed to save config: " + ex.Message, "Error", MessageBoxButton.OK, MessageBoxImage.Error);
                 }
             }
         }
@@ -321,7 +434,7 @@ namespace NWOPC
                 try
                 {
                     _repository.SaveConfigBackup(sfd.FileName);
-                    MessageBox.Show(
+                    ModernMessageBox.Show(
                         "Data backup saved successfully to:\n" + sfd.FileName +
                         "\n\nAuto-backup location:\n" + _repository.AutoBackupFilePath,
                         "Backup Data",
@@ -330,7 +443,7 @@ namespace NWOPC
                 }
                 catch (Exception ex)
                 {
-                    MessageBox.Show("Backup failed: " + ex.Message, "Error", MessageBoxButton.OK, MessageBoxImage.Error);
+                    ModernMessageBox.Show("Backup failed: " + ex.Message, "Error", MessageBoxButton.OK, MessageBoxImage.Error);
                 }
             }
         }
@@ -352,7 +465,7 @@ namespace NWOPC
 
             if (ofd.ShowDialog(this) == true)
             {
-                MessageBoxResult confirm = MessageBox.Show(
+                MessageBoxResult confirm = ModernMessageBox.Show(
                     "Restore data from:\n" + ofd.FileName + "\n\nCurrent local data will be replaced. Continue?",
                     "Confirm Restore Data",
                     MessageBoxButton.YesNo,
@@ -368,6 +481,7 @@ namespace NWOPC
                     _runtimeManager.StopAllPlcs();
                     _repository.LoadConfigBackup(ofd.FileName);
                     _runtimeManager.ReloadFromDatabase();
+                    NotifyServiceReloadIfNeeded();
 
                     _selectedGroupId = -1;
                     _selectedPlcId = -1;
@@ -376,11 +490,11 @@ namespace NWOPC
                     RefreshPlcList();
                     SelectFirstAvailablePlc();
 
-                    MessageBox.Show("Data restored successfully.", "Restore Data", MessageBoxButton.OK, MessageBoxImage.Information);
+                    ModernMessageBox.Show("Data restored successfully.", "Restore Data", MessageBoxButton.OK, MessageBoxImage.Information);
                 }
                 catch (Exception ex)
                 {
-                    MessageBox.Show("Restore failed: " + ex.Message, "Error", MessageBoxButton.OK, MessageBoxImage.Error);
+                    ModernMessageBox.Show("Restore failed: " + ex.Message, "Error", MessageBoxButton.OK, MessageBoxImage.Error);
                 }
             }
         }
@@ -392,17 +506,7 @@ namespace NWOPC
 
         private void MenuExit_Click(object sender, RoutedEventArgs e)
         {
-            MessageBoxResult confirm = MessageBox.Show(
-                "Are you sure you want to exit NWOPC?\n\nAll active PLC connections, OPC DA Server, and OPC UA Server will be completely stopped.",
-                "Confirm Exit NWOPC",
-                MessageBoxButton.YesNo,
-                MessageBoxImage.Warning);
-
-            if (confirm == MessageBoxResult.Yes)
-            {
-                _allowRealExit = true;
-                Close();
-            }
+            ConfirmAndExit();
         }
 
         private void MenuRuntime_SubmenuOpened(object sender, RoutedEventArgs e)
@@ -410,16 +514,48 @@ namespace NWOPC
             UpdateRuntimeMenuState();
         }
 
+        private void StartActiveRuntime()
+        {
+            if (_isServiceMode)
+            {
+                _pipeClient.Send("StartRuntime");
+            }
+            else
+            {
+                _runtimeManager.StartRuntime();
+            }
+        }
+
+        private void StopActiveRuntime()
+        {
+            if (_isServiceMode)
+            {
+                _pipeClient.Send("StopRuntime");
+            }
+            else
+            {
+                _runtimeManager.StopRuntime();
+            }
+        }
+
+        private void NotifyServiceReloadIfNeeded()
+        {
+            if (_isServiceMode)
+            {
+                _pipeClient.Send("ReloadFromDatabase");
+            }
+        }
+
         private void MenuStartRuntime_Click(object sender, RoutedEventArgs e)
         {
-            _runtimeManager.StartRuntime();
+            StartActiveRuntime();
             UpdateRuntimeMenuState();
             RefreshPlcStatusBindings();
         }
 
         private void MenuStopRuntime_Click(object sender, RoutedEventArgs e)
         {
-            _runtimeManager.StopRuntime();
+            StopActiveRuntime();
             UpdateRuntimeMenuState();
             RefreshPlcStatusBindings();
         }
@@ -427,6 +563,10 @@ namespace NWOPC
         private void UpdateRuntimeMenuState()
         {
             bool running = _runtimeManager.IsRuntimeRunning;
+            if (_isServiceMode && _lastServiceSnapshot != null)
+            {
+                running = _lastServiceSnapshot.IsRuntimeRunning;
+            }
 
             if (running)
             {
@@ -460,9 +600,149 @@ namespace NWOPC
 
         private void MenuOpcUaSetting_Click(object sender, RoutedEventArgs e)
         {
-            OpcUaSettingWindow win = new OpcUaSettingWindow(_repository, _opcUaEngine);
+            NwOpcPipeClient pipeForDialog = null;
+            if (_isServiceMode)
+            {
+                pipeForDialog = _pipeClient;
+            }
+            OpcUaSettingWindow win = new OpcUaSettingWindow(_repository, _opcUaEngine, pipeForDialog);
             win.Owner = this;
             win.ShowDialog();
+        }
+
+        private async void MenuExecutionMode_Click(object sender, RoutedEventArgs e)
+        {
+            ExecutionModeWindow win = new ExecutionModeWindow(_isServiceMode);
+            win.Owner = this;
+            if (win.ShowDialog() != true)
+            {
+                return;
+            }
+
+            bool targetServiceMode = win.SelectedWindowsServiceMode;
+            if (targetServiceMode == _isServiceMode)
+            {
+                return;
+            }
+
+            string exePath = GetCurrentExePath();
+            Mouse.OverrideCursor = Cursors.Wait;
+            if (TxtExecutionMode != null)
+            {
+                TxtExecutionMode.Text = "Switching mode...";
+            }
+
+            try
+            {
+                if (targetServiceMode)
+                {
+                    Tuple<bool, string> switchRes = await Task.Run(() =>
+                    {
+                        _opcUaEngine.StopServer();
+                        _opcDaEngine.StopServer();
+                        _runtimeManager.StopRuntime();
+
+                        string err;
+                        bool ok = WindowsServiceController.EnableWindowsServiceMode(exePath, out err);
+                        return Tuple.Create(ok, err);
+                    });
+
+                    if (!switchRes.Item1)
+                    {
+                        ModernMessageBox.Show("Failed to switch to Windows Service mode:\n\n" + switchRes.Item2, "Execution Mode", MessageBoxButton.OK, MessageBoxImage.Error);
+                        _opcDaEngine.StartServer();
+                        OpcUaSettings ua = _repository.GetOpcUaSettings();
+                        if (ua.Enabled && ua.AutoStart)
+                        {
+                            _ = _opcUaEngine.StartServerAsync(ua);
+                        }
+                        _runtimeManager.StartRuntime();
+                        return;
+                    }
+
+                    _repository.SaveIsWindowsServiceMode(true);
+                    _isServiceMode = true;
+                    _lastServiceSnapshot = null;
+                    _lastServiceLogSeq = 0;
+                    ModernMessageBox.Show(
+                        "Switched to Windows Service mode.\n\nNWOPCService is now running in the background and this GUI is connected as monitor & configurator.",
+                        "Execution Mode",
+                        MessageBoxButton.OK,
+                        MessageBoxImage.Information);
+                }
+                else
+                {
+                    Tuple<bool, string> switchRes = await Task.Run(() =>
+                    {
+                        string err;
+                        bool ok = WindowsServiceController.DisableWindowsServiceMode(exePath, out err);
+                        return Tuple.Create(ok, err);
+                    });
+
+                    if (!switchRes.Item1)
+                    {
+                        ModernMessageBox.Show("Failed to switch to Standalone GUI mode:\n\n" + switchRes.Item2, "Execution Mode", MessageBoxButton.OK, MessageBoxImage.Error);
+                        return;
+                    }
+
+                    _repository.SaveIsWindowsServiceMode(false);
+                    _isServiceMode = false;
+                    _lastServiceSnapshot = null;
+
+                    _runtimeManager.ReloadFromDatabase();
+                    _opcDaEngine.StartServer();
+                    OpcUaSettings ua = _repository.GetOpcUaSettings();
+                    if (ua.Enabled && ua.AutoStart)
+                    {
+                        _ = _opcUaEngine.StartServerAsync(ua);
+                    }
+                    _runtimeManager.StartRuntime();
+
+                    ModernMessageBox.Show(
+                        "Switched to Standalone (GUI Process) mode.",
+                        "Execution Mode",
+                        MessageBoxButton.OK,
+                        MessageBoxImage.Information);
+                }
+            }
+            finally
+            {
+                Mouse.OverrideCursor = null;
+                UpdateRuntimeMenuState();
+                RefreshExecutionModeBadge();
+                RefreshOpcDaBanner();
+                RefreshPlcStatusBindings();
+            }
+        }
+
+        private void BadgeExecutionMode_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+        {
+            MenuExecutionMode_Click(sender, e);
+        }
+
+        private void RefreshExecutionModeBadge()
+        {
+            if (TxtExecutionMode == null || BadgeExecutionMode == null || DotExecutionMode == null)
+            {
+                return;
+            }
+
+            if (_isServiceMode)
+            {
+                BadgeExecutionMode.Background = new SolidColorBrush(Color.FromRgb(220, 252, 231));
+                BadgeExecutionMode.BorderBrush = new SolidColorBrush(Color.FromRgb(134, 239, 172));
+                DotExecutionMode.Fill = new SolidColorBrush(Color.FromRgb(22, 163, 74));
+                TxtExecutionMode.Foreground = new SolidColorBrush(Color.FromRgb(21, 128, 61));
+                TxtExecutionMode.Text = "Mode: Windows Service";
+            }
+            else
+            {
+                BadgeExecutionMode.Background = new SolidColorBrush(Color.FromRgb(239, 246, 255));
+                BadgeExecutionMode.BorderBrush = new SolidColorBrush(Color.FromRgb(191, 219, 254));
+                DotExecutionMode.Fill = new SolidColorBrush(Color.FromRgb(37, 99, 235));
+                TxtExecutionMode.Foreground = new SolidColorBrush(Color.FromRgb(29, 78, 216));
+                TxtExecutionMode.Text = "Mode: UI (Standalone)";
+            }
         }
 
         private void MenuWhatsNew_Click(object sender, RoutedEventArgs e)
@@ -489,6 +769,38 @@ namespace NWOPC
             await CheckForUpdatesAsync(isManualCheck: true);
         }
 
+        private void MenuFeedback_Click(object sender, RoutedEventArgs e)
+        {
+            OpenUrlInBrowser("https://forms.gle/s6PBT3iJutDyGaXj7");
+        }
+
+        private void MenuOpcDaClassicClient_Click(object sender, RoutedEventArgs e)
+        {
+            LaunchIsolatedClientProcess("--opc-da-client", "OPC DA Classic Client");
+        }
+
+        private void MenuOpcUaClient_Click(object sender, RoutedEventArgs e)
+        {
+            LaunchIsolatedClientProcess("--opc-ua-client", "OPC UA Client");
+        }
+
+        private void LaunchIsolatedClientProcess(string flag, string clientName)
+        {
+            try
+            {
+                string currentExePath = GetCurrentExePath();
+                ProcessStartInfo psi = new ProcessStartInfo();
+                psi.FileName = currentExePath;
+                psi.Arguments = flag;
+                psi.UseShellExecute = true;
+                Process.Start(psi);
+            }
+            catch (Exception ex)
+            {
+                ModernMessageBox.Show(this, "Failed to launch " + clientName + ":\n\n" + ex.Message, "Launch Error", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
+
         private async Task CheckForUpdatesAsync(bool isManualCheck)
         {
             if (_isCheckingUpdate)
@@ -510,7 +822,7 @@ namespace NWOPC
                 {
                     if (isManualCheck)
                     {
-                        MessageBox.Show(
+                        ModernMessageBox.Show(
                             this,
                             "Unable to check for updates right now.\n\nDetails: " + result.ErrorMessage,
                             "Check for Update",
@@ -543,7 +855,7 @@ namespace NWOPC
                             "Latest Version  : v" + result.LatestVersion + "\n\n" +
                             "Would you like to open the GitHub Releases page to download it?";
 
-                        MessageBoxResult answer = MessageBox.Show(
+                        MessageBoxResult answer = ModernMessageBox.Show(
                             this,
                             message,
                             "Update Available",
@@ -580,7 +892,7 @@ namespace NWOPC
                                 "No newer release has been published on GitHub yet.";
                         }
 
-                        MessageBox.Show(
+                        ModernMessageBox.Show(
                             this,
                             upToDateMessage,
                             "Check for Update",
@@ -610,7 +922,7 @@ namespace NWOPC
             }
             catch (Exception ex)
             {
-                MessageBox.Show(
+                ModernMessageBox.Show(
                     this,
                     "Failed to open link: " + url + "\n\n" + ex.Message,
                     "Open Browser Error",
@@ -810,6 +1122,7 @@ namespace NWOPC
                 CtxAddTagGroupFromPlc.Visibility = Visibility.Collapsed;
                 CtxAddTagFromPlc.Visibility = Visibility.Collapsed;
                 CtxEditPlc.Visibility = Visibility.Collapsed;
+                CtxMovePlcGroup.Visibility = Visibility.Collapsed;
                 CtxStartStopPlc.Visibility = Visibility.Collapsed;
                 CtxDeletePlc.Visibility = Visibility.Collapsed;
 
@@ -845,10 +1158,12 @@ namespace NWOPC
                 CtxAddTagGroupFromPlc.Visibility = Visibility.Visible;
                 CtxAddTagFromPlc.Visibility = Visibility.Visible;
                 CtxEditPlc.Visibility = Visibility.Visible;
+                CtxMovePlcGroup.Visibility = Visibility.Visible;
+                PopulateMovePlcGroupSubmenu(_selectedPlcId);
                 CtxStartStopPlc.Visibility = Visibility.Visible;
                 CtxDeletePlc.Visibility = Visibility.Visible;
 
-                if (_runtimeManager.IsPlcRunning(_selectedPlcId))
+                if (IsPlcRunningInActiveMode(_selectedPlcId))
                 {
                     CtxStartStopPlc.Header = "Stop PLC";
                 }
@@ -863,8 +1178,59 @@ namespace NWOPC
                 CtxAddTagGroupFromPlc.Visibility = Visibility.Collapsed;
                 CtxAddTagFromPlc.Visibility = Visibility.Collapsed;
                 CtxEditPlc.Visibility = Visibility.Collapsed;
+                CtxMovePlcGroup.Visibility = Visibility.Collapsed;
                 CtxStartStopPlc.Visibility = Visibility.Collapsed;
                 CtxDeletePlc.Visibility = Visibility.Collapsed;
+            }
+        }
+
+        private void PopulateMovePlcGroupSubmenu(int plcId)
+        {
+            CtxMovePlcGroup.Items.Clear();
+
+            PlcDeviceConfig plc = _runtimeManager.GetPlcById(plcId);
+            List<PlcGroupConfig> groups = _runtimeManager.GetGroupsSnapshot();
+            if (plc == null || groups.Count == 0)
+            {
+                CtxMovePlcGroup.IsEnabled = false;
+                return;
+            }
+
+            CtxMovePlcGroup.IsEnabled = groups.Count > 1;
+            for (int i = 0; i < groups.Count; i++)
+            {
+                PlcGroupConfig grp = groups[i];
+                MenuItem item = new MenuItem();
+                item.Header = grp.Name;
+                item.Tag = grp.Id;
+                if (grp.Id == plc.GroupId)
+                {
+                    item.IsChecked = true;
+                    item.IsEnabled = false;
+                }
+                else
+                {
+                    int targetGroupId = grp.Id;
+                    item.Click += (s, args) =>
+                    {
+                        string err;
+                        if (_runtimeManager.MovePlcToGroup(plcId, targetGroupId, out err))
+                        {
+                            NotifyServiceReloadIfNeeded();
+                            _selectedGroupId = targetGroupId;
+                            _selectedPlcId = plcId;
+                            _isTagGroupNodeSelected = false;
+                            RefreshPlcList();
+                            RefreshTagGroupComboForSelectedPlc();
+                            RebuildTagsList();
+                        }
+                        else
+                        {
+                            ModernMessageBox.Show(err, "Move PLC Failed", MessageBoxButton.OK, MessageBoxImage.Warning);
+                        }
+                    };
+                }
+                CtxMovePlcGroup.Items.Add(item);
             }
         }
 
@@ -879,12 +1245,13 @@ namespace NWOPC
                 string err;
                 if (_runtimeManager.AddGroup(dlg.GroupName, out created, out err))
                 {
+                    NotifyServiceReloadIfNeeded();
                     _selectedGroupId = created.Id;
                     RefreshPlcList();
                 }
                 else
                 {
-                    MessageBox.Show(err, "Add Group Failed", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    ModernMessageBox.Show(err, "Add Group Failed", MessageBoxButton.OK, MessageBoxImage.Warning);
                 }
             }
         }
@@ -910,11 +1277,12 @@ namespace NWOPC
                 string err;
                 if (_runtimeManager.RenameGroup(group.Id, dlg.GroupName, out err))
                 {
+                    NotifyServiceReloadIfNeeded();
                     RefreshPlcList();
                 }
                 else
                 {
-                    MessageBox.Show(err, "Rename Group Failed", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    ModernMessageBox.Show(err, "Rename Group Failed", MessageBoxButton.OK, MessageBoxImage.Warning);
                 }
             }
         }
@@ -932,7 +1300,7 @@ namespace NWOPC
                 return;
             }
 
-            MessageBoxResult confirm = MessageBox.Show(
+            MessageBoxResult confirm = ModernMessageBox.Show(
                 "Delete group '" + group.Name + "' along with all PLCs and tags inside it?",
                 "Confirm Delete Group",
                 MessageBoxButton.YesNo,
@@ -941,6 +1309,7 @@ namespace NWOPC
             if (confirm == MessageBoxResult.Yes)
             {
                 _runtimeManager.DeleteGroup(group.Id);
+                NotifyServiceReloadIfNeeded();
                 _selectedGroupId = -1;
                 _selectedPlcId = -1;
                 RefreshPlcList();
@@ -968,6 +1337,7 @@ namespace NWOPC
                 string err;
                 if (_runtimeManager.AddPlc(dlg.Config, out err))
                 {
+                    NotifyServiceReloadIfNeeded();
                     _selectedGroupId = dlg.Config.GroupId;
                     _selectedPlcId = dlg.Config.Id;
                     RefreshPlcList();
@@ -975,7 +1345,7 @@ namespace NWOPC
                 }
                 else
                 {
-                    MessageBox.Show(err, "Add PLC Failed", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    ModernMessageBox.Show(err, "Add PLC Failed", MessageBoxButton.OK, MessageBoxImage.Warning);
                 }
             }
         }
@@ -1006,14 +1376,35 @@ namespace NWOPC
                 string err;
                 if (_runtimeManager.UpdatePlc(dlg.Config, out err))
                 {
+                    NotifyServiceReloadIfNeeded();
                     RefreshPlcList();
                     UpdateWorkstationForSelectedPlc();
                 }
                 else
                 {
-                    MessageBox.Show(err, "Edit PLC Failed", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    ModernMessageBox.Show(err, "Edit PLC Failed", MessageBoxButton.OK, MessageBoxImage.Warning);
                 }
             }
+        }
+
+        private bool IsPlcRunningInActiveMode(int plcId)
+        {
+            if (_isServiceMode)
+            {
+                if (_lastServiceSnapshot != null && _lastServiceSnapshot.PlcStates != null)
+                {
+                    for (int i = 0; i < _lastServiceSnapshot.PlcStates.Count; i++)
+                    {
+                        if (_lastServiceSnapshot.PlcStates[i].PlcId == plcId)
+                        {
+                            return _lastServiceSnapshot.PlcStates[i].IsRunning;
+                        }
+                    }
+                }
+                return false;
+            }
+
+            return _runtimeManager.IsPlcRunning(plcId);
         }
 
         private void CtxStartStopPlc_Click(object sender, RoutedEventArgs e)
@@ -1023,13 +1414,28 @@ namespace NWOPC
                 return;
             }
 
-            if (_runtimeManager.IsPlcRunning(_selectedPlcId))
+            bool isRunning = IsPlcRunningInActiveMode(_selectedPlcId);
+            if (_isServiceMode)
             {
-                _runtimeManager.StopPlc(_selectedPlcId);
+                if (isRunning)
+                {
+                    _pipeClient.Send("StopPlc", _selectedPlcId);
+                }
+                else
+                {
+                    _pipeClient.Send("StartPlc", _selectedPlcId);
+                }
             }
             else
             {
-                _runtimeManager.StartPlc(_selectedPlcId);
+                if (isRunning)
+                {
+                    _runtimeManager.StopPlc(_selectedPlcId);
+                }
+                else
+                {
+                    _runtimeManager.StartPlc(_selectedPlcId);
+                }
             }
 
             UpdateRuntimeMenuState();
@@ -1049,7 +1455,7 @@ namespace NWOPC
                 return;
             }
 
-            MessageBoxResult confirm = MessageBox.Show(
+            MessageBoxResult confirm = ModernMessageBox.Show(
                 "Delete PLC '" + plc.Name + "' and all of its tags?",
                 "Confirm Delete",
                 MessageBoxButton.YesNo,
@@ -1058,6 +1464,7 @@ namespace NWOPC
             if (confirm == MessageBoxResult.Yes)
             {
                 _runtimeManager.DeletePlc(plc.Id);
+                NotifyServiceReloadIfNeeded();
                 _selectedPlcId = -1;
                 RefreshPlcList();
                 SelectFirstAvailablePlc();
@@ -1183,6 +1590,7 @@ namespace NWOPC
                 string err;
                 if (_runtimeManager.AddTagGroup(_selectedPlcId, dlg.GroupName, out created, out err))
                 {
+                    NotifyServiceReloadIfNeeded();
                     _selectedTagGroupId = created.Id;
                     _isTagGroupNodeSelected = true;
                     RefreshPlcList();
@@ -1190,7 +1598,7 @@ namespace NWOPC
                 }
                 else
                 {
-                    MessageBox.Show(err, "Add Tag Group Failed", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    ModernMessageBox.Show(err, "Add Tag Group Failed", MessageBoxButton.OK, MessageBoxImage.Warning);
                 }
             }
         }
@@ -1219,13 +1627,14 @@ namespace NWOPC
                 string err;
                 if (_runtimeManager.RenameTagGroup(grp.Id, dlg.GroupName, out err))
                 {
+                    NotifyServiceReloadIfNeeded();
                     RefreshPlcList();
                     RefreshTagGroupComboForSelectedPlc();
                     RebuildTagsList();
                 }
                 else
                 {
-                    MessageBox.Show(err, "Rename Tag Group Failed", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    ModernMessageBox.Show(err, "Rename Tag Group Failed", MessageBoxButton.OK, MessageBoxImage.Warning);
                 }
             }
         }
@@ -1243,7 +1652,7 @@ namespace NWOPC
                 return;
             }
 
-            MessageBoxResult confirm = MessageBox.Show(
+            MessageBoxResult confirm = ModernMessageBox.Show(
                 "Delete Tag Group '" + grp.Name + "' and all tags inside it?",
                 "Confirm Delete Tag Group",
                 MessageBoxButton.YesNo,
@@ -1252,6 +1661,7 @@ namespace NWOPC
             if (confirm == MessageBoxResult.Yes)
             {
                 _runtimeManager.DeleteTagGroup(grp.Id);
+                NotifyServiceReloadIfNeeded();
                 _selectedTagGroupId = -1;
                 _isTagGroupNodeSelected = false;
                 RefreshPlcList();
@@ -1332,6 +1742,7 @@ namespace NWOPC
                 string err;
                 if (_runtimeManager.AddTag(dlg.TagItem, out err))
                 {
+                    NotifyServiceReloadIfNeeded();
                     _selectedTagGroupId = dlg.TagItem.TagGroupId;
                     _isTagGroupNodeSelected = true;
                     RefreshPlcList();
@@ -1339,9 +1750,74 @@ namespace NWOPC
                 }
                 else
                 {
-                    MessageBox.Show(err, "Add Tag Failed", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    ModernMessageBox.Show(err, "Add Tag Failed", MessageBoxButton.OK, MessageBoxImage.Warning);
                 }
             }
+        }
+
+        private void DgTagsRow_PreviewMouseRightButtonDown(object sender, MouseButtonEventArgs e)
+        {
+            DataGridRow row = sender as DataGridRow;
+            if (row != null)
+            {
+                row.IsSelected = true;
+                row.Focus();
+            }
+        }
+
+        private void CtxTagShowNsid_Click(object sender, RoutedEventArgs e)
+        {
+            ShowTagNsidForRow(DgTags.SelectedItem as TagRowVm);
+        }
+
+        private void CtxTagEdit_Click(object sender, RoutedEventArgs e)
+        {
+            EditTagForRow(DgTags.SelectedItem as TagRowVm);
+        }
+
+        private void CtxTagDelete_Click(object sender, RoutedEventArgs e)
+        {
+            DeleteTagForRow(DgTags.SelectedItem as TagRowVm);
+        }
+
+        private void BtnShowTagNsid_Click(object sender, RoutedEventArgs e)
+        {
+            Button btn = sender as Button;
+            if (btn == null)
+            {
+                return;
+            }
+
+            ShowTagNsidForRow(btn.DataContext as TagRowVm);
+        }
+
+        private void ShowTagNsidForRow(TagRowVm row)
+        {
+            if (row == null || row.Model == null)
+            {
+                return;
+            }
+
+            string nodeIdString;
+            if (_isServiceMode)
+            {
+                PipeResponse resp = _pipeClient.Send("GetTagNodeIdString", row.Model.Id);
+                if (resp != null && resp.Success && !string.IsNullOrEmpty(resp.StringResult))
+                {
+                    nodeIdString = resp.StringResult;
+                }
+                else
+                {
+                    nodeIdString = _opcUaEngine.GetTagNodeIdString(row.Model.Id);
+                }
+            }
+            else
+            {
+                nodeIdString = _opcUaEngine.GetTagNodeIdString(row.Model.Id);
+            }
+            TagNsidWindow win = new TagNsidWindow(row.Model.TagName, row.Model.Address, nodeIdString);
+            win.Owner = this;
+            win.ShowDialog();
         }
 
         private void BtnEditTagRow_Click(object sender, RoutedEventArgs e)
@@ -1352,7 +1828,11 @@ namespace NWOPC
                 return;
             }
 
-            TagRowVm vm = btn.DataContext as TagRowVm;
+            EditTagForRow(btn.DataContext as TagRowVm);
+        }
+
+        private void EditTagForRow(TagRowVm vm)
+        {
             if (vm == null || vm.Model == null)
             {
                 return;
@@ -1391,6 +1871,7 @@ namespace NWOPC
                 string err;
                 if (_runtimeManager.UpdateTag(dlg.TagItem, out err))
                 {
+                    NotifyServiceReloadIfNeeded();
                     _selectedTagGroupId = dlg.TagItem.TagGroupId;
                     RefreshPlcList();
                     RefreshTagGroupComboForSelectedPlc();
@@ -1398,7 +1879,7 @@ namespace NWOPC
                 }
                 else
                 {
-                    MessageBox.Show(err, "Edit Tag Failed", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    ModernMessageBox.Show(err, "Edit Tag Failed", MessageBoxButton.OK, MessageBoxImage.Warning);
                 }
             }
         }
@@ -1411,13 +1892,17 @@ namespace NWOPC
                 return;
             }
 
-            TagRowVm vm = btn.DataContext as TagRowVm;
+            DeleteTagForRow(btn.DataContext as TagRowVm);
+        }
+
+        private void DeleteTagForRow(TagRowVm vm)
+        {
             if (vm == null || vm.Model == null)
             {
                 return;
             }
 
-            MessageBoxResult confirm = MessageBox.Show(
+            MessageBoxResult confirm = ModernMessageBox.Show(
                 "Delete tag '" + vm.Model.TagName + "'?",
                 "Confirm Delete",
                 MessageBoxButton.YesNo,
@@ -1426,6 +1911,7 @@ namespace NWOPC
             if (confirm == MessageBoxResult.Yes)
             {
                 _runtimeManager.DeleteTag(vm.Model.Id);
+                NotifyServiceReloadIfNeeded();
                 RefreshPlcList();
                 RebuildTagsList();
             }
@@ -1455,11 +1941,11 @@ namespace NWOPC
                 {
                     string csv = _runtimeManager.ExportPlcTagsCsv(plc.Id);
                     File.WriteAllText(sfd.FileName, csv);
-                    MessageBox.Show("Tags exported successfully.", "Export CSV", MessageBoxButton.OK, MessageBoxImage.Information);
+                    ModernMessageBox.Show("Tags exported successfully.", "Export CSV", MessageBoxButton.OK, MessageBoxImage.Information);
                 }
                 catch (Exception ex)
                 {
-                    MessageBox.Show("Export failed: " + ex.Message, "Error", MessageBoxButton.OK, MessageBoxImage.Error);
+                    ModernMessageBox.Show("Export failed: " + ex.Message, "Error", MessageBoxButton.OK, MessageBoxImage.Error);
                 }
             }
         }
@@ -1481,12 +1967,13 @@ namespace NWOPC
                 {
                     string content = File.ReadAllText(ofd.FileName);
                     int count = _runtimeManager.ImportPlcTagsCsv(_selectedPlcId, content);
+                    NotifyServiceReloadIfNeeded();
                     RebuildTagsList();
-                    MessageBox.Show("Imported " + count + " tags.", "Import CSV", MessageBoxButton.OK, MessageBoxImage.Information);
+                    ModernMessageBox.Show("Imported " + count + " tags.", "Import CSV", MessageBoxButton.OK, MessageBoxImage.Information);
                 }
                 catch (Exception ex)
                 {
-                    MessageBox.Show("Import failed: " + ex.Message, "Error", MessageBoxButton.OK, MessageBoxImage.Error);
+                    ModernMessageBox.Show("Import failed: " + ex.Message, "Error", MessageBoxButton.OK, MessageBoxImage.Error);
                 }
             }
         }
@@ -1499,13 +1986,18 @@ namespace NWOPC
         {
             string exePath = GetCurrentExePath();
             string err;
-            bool ok = OpcRegistryHelper.RegisterServer(exePath, out err);
+            string svcName = null;
+            if (_isServiceMode)
+            {
+                svcName = NwOpcIpcConstants.WindowsServiceName;
+            }
+            bool ok = OpcRegistryHelper.RegisterServer(exePath, out err, svcName);
             _isOpcDaRegistered = OpcRegistryHelper.IsServerRegistered(exePath);
             RefreshOpcDaBanner();
 
             if (ok)
             {
-                MessageBox.Show(
+                ModernMessageBox.Show(
                     "OPC DA Server '" + OpcDaConstants.ProgId + "' registered in Windows Registry.\n" +
                     "CLSID: {" + OpcDaConstants.CLSID_NwOpcDa.ToString().ToUpperInvariant() + "}",
                     "Register in Windows",
@@ -1514,7 +2006,7 @@ namespace NWOPC
             }
             else
             {
-                MessageBox.Show("Registration failed: " + err, "Register Error", MessageBoxButton.OK, MessageBoxImage.Error);
+                ModernMessageBox.Show("Registration failed: " + err, "Register Error", MessageBoxButton.OK, MessageBoxImage.Error);
             }
         }
 
@@ -1522,7 +2014,23 @@ namespace NWOPC
         {
             int totalTags = _runtimeManager.GetAllTagsSnapshot().Count;
 
-            if (_opcDaEngine.IsRunning)
+            bool daRunning = _opcDaEngine.IsRunning;
+            int daClients = _opcDaEngine.ClientCount;
+            if (_isServiceMode)
+            {
+                if (_lastServiceSnapshot != null)
+                {
+                    daRunning = _lastServiceSnapshot.OpcDaIsRunning;
+                    daClients = _lastServiceSnapshot.OpcDaClientCount;
+                }
+                else
+                {
+                    daRunning = false;
+                    daClients = 0;
+                }
+            }
+
+            if (daRunning)
             {
                 DotOpcDaStatus.Fill = new SolidColorBrush(Color.FromRgb(22, 163, 74));
                 TxtOpcDaStatus.Text = "OPC DA SERVER: RUNNING";
@@ -1531,7 +2039,14 @@ namespace NWOPC
             else
             {
                 DotOpcDaStatus.Fill = new SolidColorBrush(Color.FromRgb(220, 38, 38));
-                TxtOpcDaStatus.Text = "OPC DA SERVER: STARTING";
+                if (_isServiceMode)
+                {
+                    TxtOpcDaStatus.Text = "OPC DA SERVER: SERVICE STOPPED";
+                }
+                else
+                {
+                    TxtOpcDaStatus.Text = "OPC DA SERVER: STARTING";
+                }
                 TxtOpcDaStatus.Foreground = new SolidColorBrush(Color.FromRgb(185, 28, 28));
             }
 
@@ -1548,18 +2063,91 @@ namespace NWOPC
 
             TxtProgId.Text = OpcDaConstants.ProgId;
             TxtClsid.Text = "{" + OpcDaConstants.CLSID_NwOpcDa.ToString().ToUpperInvariant() + "}";
-            TxtActiveClients.Text = _opcDaEngine.ClientCount.ToString();
+            TxtActiveClients.Text = daClients.ToString();
             TxtTotalTags.Text = totalTags.ToString();
         }
 
-        private void UiRefreshTimer_Tick(object sender, EventArgs e)
+        private async void UiRefreshTimer_Tick(object sender, EventArgs e)
         {
+            if (_isServiceMode)
+            {
+                await SyncFromWindowsServiceSnapshotAsync();
+                UpdateRuntimeMenuState();
+            }
+
             RefreshOpcDaBanner();
             RefreshPlcStatusBindings();
 
             for (int i = 0; i < _tagViewModels.Count; i++)
             {
                 _tagViewModels[i].SyncLiveValues();
+            }
+        }
+
+        private async Task SyncFromWindowsServiceSnapshotAsync()
+        {
+            if (_isSyncingSnapshot)
+            {
+                return;
+            }
+
+            _isSyncingSnapshot = true;
+            try
+            {
+                long seq = _lastServiceLogSeq;
+                PipeResponse resp = await Task.Run(() => _pipeClient.Send("GetSnapshot", 0, seq, 250));
+                if (resp == null || !resp.Success || resp.Snapshot == null)
+                {
+                    _lastServiceSnapshot = null;
+                    return;
+                }
+
+                ServiceRuntimeSnapshot snap = resp.Snapshot;
+                _lastServiceSnapshot = snap;
+                if (snap.LatestLogSeq > _lastServiceLogSeq)
+                {
+                    _lastServiceLogSeq = snap.LatestLogSeq;
+                }
+
+            if (snap.PlcStates != null)
+            {
+                for (int i = 0; i < snap.PlcStates.Count; i++)
+                {
+                    PlcLiveStateDto ps = snap.PlcStates[i];
+                    PlcDeviceConfig plc = _runtimeManager.GetPlcById(ps.PlcId);
+                    if (plc != null)
+                    {
+                        plc.IsConnected = ps.IsConnected;
+                        plc.LastError = ps.LastError ?? string.Empty;
+                    }
+                }
+            }
+
+            if (snap.TagStates != null)
+            {
+                Dictionary<int, TagLiveStateDto> tagMap = new Dictionary<int, TagLiveStateDto>(snap.TagStates.Count);
+                for (int i = 0; i < snap.TagStates.Count; i++)
+                {
+                    tagMap[snap.TagStates[i].TagId] = snap.TagStates[i];
+                }
+
+                List<OpcTagItem> localTags = _runtimeManager.GetAllTagsSnapshot();
+                for (int i = 0; i < localTags.Count; i++)
+                {
+                    OpcTagItem t = localTags[i];
+                    TagLiveStateDto tdto;
+                    if (tagMap.TryGetValue(t.Id, out tdto))
+                    {
+                        t.Value = tdto.ValueText;
+                        t.Quality = tdto.Quality;
+                        t.QualityCode = tdto.QualityCode;
+                    }
+                }
+            }
+            }
+            finally
+            {
+                _isSyncingSnapshot = false;
             }
         }
 

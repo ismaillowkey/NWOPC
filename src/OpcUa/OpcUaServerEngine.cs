@@ -7,6 +7,7 @@ using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Security.Cryptography.X509Certificates;
+using System.Text;
 using System.Threading.Tasks;
 using NWOPC.Models;
 using NWOPC.Services;
@@ -31,6 +32,7 @@ namespace NWOPC.OpcUa
         private int _activePort = 48400;
         private string _endpointPath = "nwopc";
         private string _portCollisionNotice = string.Empty;
+        private OpcUaSettings _activeSettings = new OpcUaSettings();
 
         public const string CertificateSubjectName = "CN=NWOPC OPC UA Server, O=NWOPC";
 
@@ -55,6 +57,18 @@ namespace NWOPC.OpcUa
         public string PortCollisionNotice
         {
             get { return _portCollisionNotice; }
+        }
+
+        public string GetTagNodeIdString(int tagId)
+        {
+            ushort nsIndex = 2;
+            if (_nodeManager != null && _nodeManager.NamespaceIndex > 0)
+            {
+                nsIndex = _nodeManager.NamespaceIndex;
+            }
+
+            uint numericId = NwOpcNodeManager.TagIdOffset + (uint)tagId;
+            return "ns=" + nsIndex + ";i=" + numericId;
         }
 
         public string ActiveEndpoint
@@ -154,6 +168,11 @@ namespace NWOPC.OpcUa
         {
             if (args.NewIdentity is AnonymousIdentityToken)
             {
+                if (!_activeSettings.AllowAnonymous)
+                {
+                    throw new ServiceResultException(StatusCodes.BadIdentityTokenRejected, "Anonymous authentication is disabled on this server.");
+                }
+
                 args.Identity = new UserIdentity(new AnonymousIdentityToken());
                 return;
             }
@@ -161,9 +180,32 @@ namespace NWOPC.OpcUa
             UserNameIdentityToken userNameToken = args.NewIdentity as UserNameIdentityToken;
             if (userNameToken != null)
             {
+                if (!_activeSettings.AllowUserName)
+                {
+                    throw new ServiceResultException(StatusCodes.BadIdentityTokenRejected, "Username authentication is disabled on this server.");
+                }
+
+                string expectedUser = _activeSettings.AuthUsername ?? string.Empty;
+                string expectedPass = _activeSettings.AuthPassword ?? string.Empty;
+                string actualUser = userNameToken.UserName ?? string.Empty;
+                string actualPass = string.Empty;
+                if (userNameToken.DecryptedPassword != null)
+                {
+                    actualPass = Encoding.UTF8.GetString(userNameToken.DecryptedPassword);
+                }
+
+                if (!string.Equals(actualUser, expectedUser, StringComparison.Ordinal) ||
+                    !string.Equals(actualPass, expectedPass, StringComparison.Ordinal))
+                {
+                    Log("Rejected OPC UA login for user '" + actualUser + "'.");
+                    throw new ServiceResultException(StatusCodes.BadUserAccessDenied, "Invalid username or password.");
+                }
+
                 args.Identity = new UserIdentity(userNameToken);
                 return;
             }
+
+            throw new ServiceResultException(StatusCodes.BadIdentityTokenInvalid, "Unsupported user identity token.");
         }
 
         public static bool IsPortAvailable(int port)
@@ -205,10 +247,27 @@ namespace NWOPC.OpcUa
 
         public async Task<bool> StartServerAsync(int requestedPort, string endpointPath)
         {
+            OpcUaSettings settings = new OpcUaSettings();
+            settings.Port = requestedPort;
+            settings.EndpointPath = endpointPath;
+            return await StartServerAsync(settings);
+        }
+
+        public async Task<bool> StartServerAsync(OpcUaSettings settings)
+        {
             if (_isRunning)
             {
                 return true;
             }
+
+            if (settings == null)
+            {
+                settings = new OpcUaSettings();
+            }
+
+            _activeSettings = settings;
+            int requestedPort = settings.Port;
+            string endpointPath = settings.EndpointPath;
 
             try
             {
@@ -253,8 +312,32 @@ namespace NWOPC.OpcUa
                 string baseAddress = "opc.tcp://0.0.0.0:" + _activePort + "/" + _endpointPath;
 
                 UserTokenPolicyCollection userTokenPolicies = new UserTokenPolicyCollection();
-                userTokenPolicies.Add(new UserTokenPolicy(UserTokenType.Anonymous) { PolicyId = "Anonymous" });
-                userTokenPolicies.Add(new UserTokenPolicy(UserTokenType.UserName) { PolicyId = "UserName" });
+                if (settings.AllowAnonymous || !settings.AllowUserName)
+                {
+                    userTokenPolicies.Add(new UserTokenPolicy(UserTokenType.Anonymous) { PolicyId = "Anonymous" });
+                }
+                if (settings.AllowUserName)
+                {
+                    userTokenPolicies.Add(new UserTokenPolicy(UserTokenType.UserName) { PolicyId = "UserName" });
+                }
+
+                ServerSecurityPolicyCollection securityPolicies = new ServerSecurityPolicyCollection();
+                if (settings.AllowSecurityNone || !settings.AllowSecuritySignAndEncrypt)
+                {
+                    securityPolicies.Add(new ServerSecurityPolicy
+                    {
+                        SecurityMode = MessageSecurityMode.None,
+                        SecurityPolicyUri = SecurityPolicies.None
+                    });
+                }
+                if (settings.AllowSecuritySignAndEncrypt)
+                {
+                    securityPolicies.Add(new ServerSecurityPolicy
+                    {
+                        SecurityMode = MessageSecurityMode.SignAndEncrypt,
+                        SecurityPolicyUri = SecurityPolicies.Basic256Sha256
+                    });
+                }
 
                 ApplicationConfiguration appConfig = new ApplicationConfiguration
                 {
@@ -268,19 +351,7 @@ namespace NWOPC.OpcUa
                         MaxRequestThreadCount = 50,
                         MaxQueuedRequestCount = 1000,
                         DiagnosticsEnabled = false,
-                        SecurityPolicies =
-                        {
-                            new ServerSecurityPolicy
-                            {
-                                SecurityMode = MessageSecurityMode.None,
-                                SecurityPolicyUri = SecurityPolicies.None
-                            },
-                            new ServerSecurityPolicy
-                            {
-                                SecurityMode = MessageSecurityMode.SignAndEncrypt,
-                                SecurityPolicyUri = SecurityPolicies.Basic256Sha256
-                            }
-                        },
+                        SecurityPolicies = securityPolicies,
                         UserTokenPolicies = userTokenPolicies
                     },
                     SecurityConfiguration = new SecurityConfiguration
@@ -291,7 +362,7 @@ namespace NWOPC.OpcUa
                             StorePath = Path.Combine(pkiRoot, "own"),
                             SubjectName = CertificateSubjectName
                         },
-                        AutoAcceptUntrustedCertificates = true,
+                        AutoAcceptUntrustedCertificates = settings.AutoAcceptUntrustedCerts,
                         RejectSHA1SignedCertificates = false,
                         MinimumCertificateKeySize = 1024,
                         TrustedPeerCertificates = new CertificateTrustList
@@ -329,7 +400,10 @@ namespace NWOPC.OpcUa
                 {
                     appConfig.CertificateValidator.CertificateValidation += (sender, eventArgs) =>
                     {
-                        eventArgs.Accept = true;
+                        if (_activeSettings.AutoAcceptUntrustedCerts)
+                        {
+                            eventArgs.Accept = true;
+                        }
                     };
                 }
 
@@ -393,6 +467,13 @@ namespace NWOPC.OpcUa
             StopServer();
             await Task.Delay(200);
             return await StartServerAsync(newPort, endpointPath);
+        }
+
+        public async Task<bool> RestartServerAsync(OpcUaSettings settings)
+        {
+            StopServer();
+            await Task.Delay(200);
+            return await StartServerAsync(settings);
         }
 
         #region Persistent Certificate Backup & Restore
@@ -560,8 +641,21 @@ namespace NWOPC.OpcUa
     {
         public const string NamespaceUri = "http://nwopc.local/NWOPC";
 
+        // Offset Numeric NodeId permanen berbasis Primary Key SQLite agar tidak bentrok antar level
+        // dan tidak pernah berubah walau nama PLC Group / PLC / Tag Group / Tag di-rename:
+        // - Root NWOPC : ns=2;i=1
+        // - PLC Group  : ns=2;i=100000 + PlcGroup.Id
+        // - PLC Device : ns=2;i=200000 + PlcDevice.Id
+        // - Tag Group  : ns=2;i=300000 + TagGroup.Id
+        // - Tag Item   : ns=2;i=1000000 + Tag.Id
+        private const uint RootNodeNumericId = 1u;
+        private const uint PlcGroupIdOffset = 100000u;
+        private const uint PlcDeviceIdOffset = 200000u;
+        private const uint TagGroupIdOffset = 300000u;
+        public const uint TagIdOffset = 1000000u;
+
         private readonly PlcRuntimeManager _runtimeManager;
-        private readonly ConcurrentDictionary<string, FolderState> _folders = new ConcurrentDictionary<string, FolderState>(StringComparer.OrdinalIgnoreCase);
+        private readonly ConcurrentDictionary<uint, FolderState> _folders = new ConcurrentDictionary<uint, FolderState>();
         private readonly ConcurrentDictionary<int, BaseDataVariableState> _tagNodesById = new ConcurrentDictionary<int, BaseDataVariableState>();
         private FolderState _rootFolder;
 
@@ -578,7 +672,7 @@ namespace NWOPC.OpcUa
             {
                 base.CreateAddressSpace(externalReferences);
 
-                _rootFolder = CreateFolder(null, "NWOPC", "NWOPC", "NWOPC");
+                _rootFolder = CreateFolder(null, "NWOPC", "NWOPC", RootNodeNumericId);
                 _rootFolder.AddReference(ReferenceTypeIds.Organizes, true, ObjectIds.ObjectsFolder);
 
                 IList<IReference> references;
@@ -595,8 +689,9 @@ namespace NWOPC.OpcUa
         }
 
         /// <summary>
-        /// Membangun ulang / menyinkronkan hierarki Address Space OPC UA secara penuh:
-        /// Objects -> NWOPC -> PLC Group -> PLC Device -> Tag Group -> Tag
+        /// Menyinkronkan hierarki Address Space OPC UA secara penuh dengan Numeric NodeId permanen berbasis ID database:
+        /// Objects -> NWOPC (i=1) -> PLC Group (i=100000+id) -> PLC Device (i=200000+id) -> Tag Group (i=300000+id) -> Tag (i=1000000+id).
+        /// Node yang sudah ada di-update in-place agar rename nama tidak memutus subscription client yang aktif.
         /// </summary>
         public void RefreshTagNodes()
         {
@@ -607,50 +702,19 @@ namespace NWOPC.OpcUa
                     return;
                 }
 
-                // 1. Bersihkan seluruh child node lama di bawah _rootFolder agar rename/delete/move 100% sinkron
-                foreach (KeyValuePair<int, BaseDataVariableState> kvp in _tagNodesById)
-                {
-                    try
-                    {
-                        if (kvp.Value.Parent != null)
-                        {
-                            kvp.Value.Parent.RemoveChild(kvp.Value);
-                        }
-                        DeleteNode(SystemContext, kvp.Value.NodeId);
-                    }
-                    catch
-                    {
-                        // Abaikan jika node sudah dihapus
-                    }
-                }
-                _tagNodesById.Clear();
+                HashSet<uint> activeFolderIds = new HashSet<uint>();
+                HashSet<int> activeTagIds = new HashSet<int>();
 
-                foreach (KeyValuePair<string, FolderState> kvp in _folders)
-                {
-                    try
-                    {
-                        if (kvp.Value.Parent != null)
-                        {
-                            kvp.Value.Parent.RemoveChild(kvp.Value);
-                        }
-                        DeleteNode(SystemContext, kvp.Value.NodeId);
-                    }
-                    catch
-                    {
-                        // Abaikan jika folder sudah dihapus
-                    }
-                }
-                _folders.Clear();
-
-                // 2. Bangun ulang hierarki lengkap: NWOPC -> PLC Group -> PLC Device -> Tag Group -> Tag
+                // 1. Buat atau perbarui seluruh hierarki aktif dari database
                 List<PlcGroupConfig> plcGroups = _runtimeManager.GetGroupsSnapshot();
                 List<PlcDeviceConfig> plcs = _runtimeManager.GetPlcsSnapshot();
 
                 for (int i = 0; i < plcGroups.Count; i++)
                 {
                     PlcGroupConfig plcGroup = plcGroups[i];
-                    string plcGroupNodeId = "NWOPC." + plcGroup.Name;
-                    FolderState plcGroupFolder = GetOrCreateFolder(_rootFolder, plcGroupNodeId, plcGroup.Name);
+                    uint plcGroupNodeId = PlcGroupIdOffset + (uint)plcGroup.Id;
+                    activeFolderIds.Add(plcGroupNodeId);
+                    FolderState plcGroupFolder = GetOrUpdateFolder(_rootFolder, plcGroupNodeId, plcGroup.Name);
 
                     for (int j = 0; j < plcs.Count; j++)
                     {
@@ -660,21 +724,87 @@ namespace NWOPC.OpcUa
                             continue;
                         }
 
-                        string plcNodeId = plcGroupNodeId + "." + plc.Name;
-                        FolderState plcFolder = GetOrCreateFolder(plcGroupFolder, plcNodeId, plc.Name);
+                        uint plcNodeId = PlcDeviceIdOffset + (uint)plc.Id;
+                        activeFolderIds.Add(plcNodeId);
+                        FolderState plcFolder = GetOrUpdateFolder(plcGroupFolder, plcNodeId, plc.Name);
 
                         List<TagGroupConfig> tagGroups = _runtimeManager.GetTagGroupsForPlc(plc.Id);
                         for (int k = 0; k < tagGroups.Count; k++)
                         {
                             TagGroupConfig tagGroup = tagGroups[k];
-                            string tagGroupNodeId = plcNodeId + "." + tagGroup.Name;
-                            FolderState tagGroupFolder = GetOrCreateFolder(plcFolder, tagGroupNodeId, tagGroup.Name);
+                            uint tagGroupNodeId = TagGroupIdOffset + (uint)tagGroup.Id;
+                            activeFolderIds.Add(tagGroupNodeId);
+                            FolderState tagGroupFolder = GetOrUpdateFolder(plcFolder, tagGroupNodeId, tagGroup.Name);
 
                             List<OpcTagItem> tags = _runtimeManager.GetTagsForPlcAndGroup(plc.Id, tagGroup.Id);
                             for (int t = 0; t < tags.Count; t++)
                             {
-                                CreateAndRegisterTagVariable(tagGroupFolder, tagGroupNodeId, tags[t]);
+                                OpcTagItem tag = tags[t];
+                                activeTagIds.Add(tag.Id);
+                                CreateOrUpdateTagVariable(tagGroupFolder, tag);
                             }
+                        }
+                    }
+                }
+
+                // 2. Hapus hanya Tag node yang benar-benar sudah dihapus dari database
+                List<int> removedTagIds = new List<int>();
+                foreach (KeyValuePair<int, BaseDataVariableState> kvp in _tagNodesById)
+                {
+                    if (!activeTagIds.Contains(kvp.Key))
+                    {
+                        removedTagIds.Add(kvp.Key);
+                    }
+                }
+
+                for (int i = 0; i < removedTagIds.Count; i++)
+                {
+                    BaseDataVariableState removedVar;
+                    if (_tagNodesById.TryRemove(removedTagIds[i], out removedVar))
+                    {
+                        try
+                        {
+                            if (removedVar.Parent != null)
+                            {
+                                removedVar.Parent.RemoveReference(ReferenceTypeIds.Organizes, false, removedVar.NodeId);
+                                removedVar.Parent.RemoveChild(removedVar);
+                            }
+                            DeleteNode(SystemContext, removedVar.NodeId);
+                        }
+                        catch
+                        {
+                            // Abaikan jika node sudah dihapus
+                        }
+                    }
+                }
+
+                // 3. Hapus hanya Folder node yang benar-benar sudah dihapus dari database
+                List<uint> removedFolderIds = new List<uint>();
+                foreach (KeyValuePair<uint, FolderState> kvp in _folders)
+                {
+                    if (!activeFolderIds.Contains(kvp.Key))
+                    {
+                        removedFolderIds.Add(kvp.Key);
+                    }
+                }
+
+                for (int i = 0; i < removedFolderIds.Count; i++)
+                {
+                    FolderState removedFolder;
+                    if (_folders.TryRemove(removedFolderIds[i], out removedFolder))
+                    {
+                        try
+                        {
+                            if (removedFolder.Parent != null)
+                            {
+                                removedFolder.Parent.RemoveReference(ReferenceTypeIds.Organizes, false, removedFolder.NodeId);
+                                removedFolder.Parent.RemoveChild(removedFolder);
+                            }
+                            DeleteNode(SystemContext, removedFolder.NodeId);
+                        }
+                        catch
+                        {
+                            // Abaikan jika folder sudah dihapus
                         }
                     }
                 }
@@ -683,30 +813,96 @@ namespace NWOPC.OpcUa
             }
         }
 
-        private FolderState GetOrCreateFolder(FolderState parent, string nodeIdKey, string displayName)
+        private FolderState GetOrUpdateFolder(FolderState parent, uint numericNodeId, string displayName)
         {
             FolderState existing;
-            if (_folders.TryGetValue(nodeIdKey, out existing))
+            if (_folders.TryGetValue(numericNodeId, out existing))
             {
+                // Update nama folder secara in-place tanpa mengubah Numeric NodeId
+                existing.SymbolicName = displayName;
+                existing.BrowseName = new QualifiedName(displayName, NamespaceIndex);
+                existing.DisplayName = new LocalizedText("en", displayName);
+
+                // Jika folder berpindah parent (misal PLC pindah ke PLC Group lain), perbarui relasinya
+                if (existing.Parent != parent)
+                {
+                    if (existing.Parent != null)
+                    {
+                        existing.Parent.RemoveReference(ReferenceTypeIds.Organizes, false, existing.NodeId);
+                        existing.RemoveReference(ReferenceTypeIds.Organizes, true, existing.Parent.NodeId);
+                        existing.Parent.RemoveChild(existing);
+                    }
+
+                    parent.AddChild(existing);
+                    parent.AddReference(ReferenceTypeIds.Organizes, false, existing.NodeId);
+                    existing.AddReference(ReferenceTypeIds.Organizes, true, parent.NodeId);
+                }
+
+                existing.ClearChangeMasks(SystemContext, true);
                 return existing;
             }
 
-            FolderState folder = CreateFolder(parent, displayName, displayName, nodeIdKey);
+            FolderState folder = CreateFolder(parent, displayName, displayName, numericNodeId);
             parent.AddChild(folder);
             AddPredefinedNode(SystemContext, folder);
-            _folders[nodeIdKey] = folder;
+            _folders[numericNodeId] = folder;
             return folder;
         }
 
-        private void CreateAndRegisterTagVariable(FolderState parent, string parentNodeId, OpcTagItem tag)
+        private void CreateOrUpdateTagVariable(FolderState parent, OpcTagItem tag)
         {
+            BaseDataVariableState existing;
+            if (_tagNodesById.TryGetValue(tag.Id, out existing))
+            {
+                // Update metadata & handler secara in-place agar Numeric NodeId tetap sama saat Tag di-rename/edit
+                existing.SymbolicName = tag.TagName;
+                existing.BrowseName = new QualifiedName(tag.TagName, NamespaceIndex);
+                existing.DisplayName = new LocalizedText("en", tag.TagName);
+                existing.Description = new LocalizedText("en", "Address: " + tag.Address + " (" + tag.DataType + ")");
+                existing.DataType = MapDataTypeToOpcUa(tag.DataType);
+                if (tag.AllowWrite)
+                {
+                    existing.AccessLevel = AccessLevels.CurrentReadOrWrite;
+                    existing.UserAccessLevel = AccessLevels.CurrentReadOrWrite;
+                }
+                else
+                {
+                    existing.AccessLevel = AccessLevels.CurrentRead;
+                    existing.UserAccessLevel = AccessLevels.CurrentRead;
+                }
+
+                OpcTagItem updatedTag = tag;
+                existing.OnSimpleWriteValue = (ISystemContext context, NodeState node, ref object val) =>
+                {
+                    return HandleSimpleWriteValue(updatedTag, val);
+                };
+
+                // Jika tag berpindah Tag Group, perbarui relasi parent tanpa menghapus node
+                if (existing.Parent != parent)
+                {
+                    if (existing.Parent != null)
+                    {
+                        existing.Parent.RemoveReference(ReferenceTypeIds.Organizes, false, existing.NodeId);
+                        existing.RemoveReference(ReferenceTypeIds.Organizes, true, existing.Parent.NodeId);
+                        existing.Parent.RemoveChild(existing);
+                    }
+
+                    parent.AddChild(existing);
+                    parent.AddReference(ReferenceTypeIds.Organizes, false, existing.NodeId);
+                    existing.AddReference(ReferenceTypeIds.Organizes, true, parent.NodeId);
+                }
+
+                existing.ClearChangeMasks(SystemContext, true);
+                return;
+            }
+
             BaseDataVariableState variable = new BaseDataVariableState(parent);
 
-            string nodeIdStr = parentNodeId + "." + tag.TagName;
+            uint tagNumericNodeId = TagIdOffset + (uint)tag.Id;
             variable.SymbolicName = tag.TagName;
             variable.ReferenceTypeId = ReferenceTypeIds.Organizes;
             variable.TypeDefinitionId = VariableTypeIds.BaseDataVariableType;
-            variable.NodeId = new NodeId(nodeIdStr, NamespaceIndex);
+            variable.NodeId = new NodeId(tagNumericNodeId, NamespaceIndex);
             variable.BrowseName = new QualifiedName(tag.TagName, NamespaceIndex);
             variable.DisplayName = new LocalizedText("en", tag.TagName);
             variable.Description = new LocalizedText("en", "Address: " + tag.Address + " (" + tag.DataType + ")");
@@ -715,8 +911,16 @@ namespace NWOPC.OpcUa
 
             variable.DataType = MapDataTypeToOpcUa(tag.DataType);
             variable.ValueRank = ValueRanks.Scalar;
-            variable.AccessLevel = AccessLevels.CurrentReadOrWrite;
-            variable.UserAccessLevel = AccessLevels.CurrentReadOrWrite;
+            if (tag.AllowWrite)
+            {
+                variable.AccessLevel = AccessLevels.CurrentReadOrWrite;
+                variable.UserAccessLevel = AccessLevels.CurrentReadOrWrite;
+            }
+            else
+            {
+                variable.AccessLevel = AccessLevels.CurrentRead;
+                variable.UserAccessLevel = AccessLevels.CurrentRead;
+            }
             variable.Historizing = false;
 
             variable.Value = ParseValueForOpcUa(tag.DataType, tag.Value);
@@ -733,12 +937,7 @@ namespace NWOPC.OpcUa
             OpcTagItem capturedTag = tag;
             variable.OnSimpleWriteValue = (ISystemContext context, NodeState node, ref object val) =>
             {
-                if (_runtimeManager != null)
-                {
-                    string err;
-                    _runtimeManager.WriteTagValue(capturedTag, val, out err);
-                }
-                return ServiceResult.Good;
+                return HandleSimpleWriteValue(capturedTag, val);
             };
 
             parent.AddChild(variable);
@@ -747,6 +946,32 @@ namespace NWOPC.OpcUa
 
             AddPredefinedNode(SystemContext, variable);
             _tagNodesById[tag.Id] = variable;
+        }
+
+        private ServiceResult HandleSimpleWriteValue(OpcTagItem tag, object val)
+        {
+            if (_runtimeManager == null)
+            {
+                return StatusCodes.BadServerNotConnected;
+            }
+
+            if (tag != null && !tag.AllowWrite)
+            {
+                return new ServiceResult(StatusCodes.BadNotWritable, "Tag '" + tag.TagName + "' is configured as Read Only.");
+            }
+
+            string err;
+            bool ok = _runtimeManager.WriteTagValue(tag, val, out err);
+            if (!ok)
+            {
+                if (string.IsNullOrWhiteSpace(err))
+                {
+                    err = "Write failed on PLC.";
+                }
+                return new ServiceResult(StatusCodes.BadCommunicationError, err);
+            }
+
+            return ServiceResult.Good;
         }
 
         public void UpdateTagValue(OpcTagItem tag)
@@ -776,13 +1001,13 @@ namespace NWOPC.OpcUa
             }
         }
 
-        private FolderState CreateFolder(NodeState parent, string browseName, string displayName, string customNodeId)
+        private FolderState CreateFolder(NodeState parent, string browseName, string displayName, uint numericNodeId)
         {
             FolderState folder = new FolderState(parent);
             folder.SymbolicName = browseName;
             folder.ReferenceTypeId = ReferenceTypeIds.Organizes;
             folder.TypeDefinitionId = ObjectTypeIds.FolderType;
-            folder.NodeId = new NodeId(customNodeId, NamespaceIndex);
+            folder.NodeId = new NodeId(numericNodeId, NamespaceIndex);
             folder.BrowseName = new QualifiedName(browseName, NamespaceIndex);
             folder.DisplayName = new LocalizedText("en", displayName);
             folder.WriteMask = AttributeWriteMask.None;

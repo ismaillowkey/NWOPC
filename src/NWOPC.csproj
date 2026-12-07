@@ -10,9 +10,9 @@
     <AssemblyName>NWOPC</AssemblyName>
     <LangVersion>latest</LangVersion>
     <NoWarn>NU1701</NoWarn>
-    <Version>0.5.7</Version>
-    <AssemblyVersion>0.5.7.0</AssemblyVersion>
-    <FileVersion>0.5.7.0</FileVersion>
+    <Version>0.7.2</Version>
+    <AssemblyVersion>0.7.2.0</AssemblyVersion>
+    <FileVersion>0.7.2.0</FileVersion>
     <ApplicationIcon>picture\app.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
   </PropertyGroup>
@@ -38,12 +38,14 @@
     <Reference Include="System.Drawing" />
     <Reference Include="System.Net.Http" />
     <Reference Include="System.Runtime.Serialization" />
+    <Reference Include="System.ServiceProcess" />
     <Reference Include="System.Windows.Forms" />
   </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="System.Data.SQLite.Core" Version="1.0.119" />
     <PackageReference Include="OPCFoundation.NetStandard.Opc.Ua.Server" Version="1.5.378.182" />
+    <PackageReference Include="OPCFoundation.NetStandard.Opc.Ua.Client" Version="1.5.378.182" />
   </ItemGroup>
 
   <!-- Pastikan native SQLite.Interop.dll (x86 dan x64) selalu ikut ter-copy saat dotnet publish -->

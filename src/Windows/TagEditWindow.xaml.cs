@@ -60,6 +60,26 @@ namespace NWOPC.Windows
                     TagItem.Address = "40001";
                     TagItem.DataType = OpcDataType.Int16;
                 }
+                else if (PlcConnectionTypeHelper.IsHaiwell(plcType))
+                {
+                    TagItem.Address = "V0";
+                    TagItem.DataType = OpcDataType.Int16;
+                }
+                else if (PlcConnectionTypeHelper.IsMitsubishi(plcType))
+                {
+                    TagItem.Address = "D0";
+                    TagItem.DataType = OpcDataType.Int16;
+                }
+                else if (PlcConnectionTypeHelper.IsIdec(plcType))
+                {
+                    TagItem.Address = "D0";
+                    TagItem.DataType = OpcDataType.Int16;
+                }
+                else if (PlcConnectionTypeHelper.IsKeyence(plcType))
+                {
+                    TagItem.Address = "DM0";
+                    TagItem.DataType = OpcDataType.Int16;
+                }
                 Title = "Add New OPC Tag";
                 TxtHeader.Text = "Add New OPC Tag";
             }
@@ -69,6 +89,26 @@ namespace NWOPC.Windows
                 PanelModbusSlave.Visibility = Visibility.Visible;
                 TxtSlaveId.Text = TagItem.SlaveId.ToString();
                 TxtAddressHint.Text = "Modbus Examples: 40001, 4x1, 3x1, 0x1, 1x1, 4x1.0";
+            }
+            else if (PlcConnectionTypeHelper.IsHaiwell(plcType))
+            {
+                PanelModbusSlave.Visibility = Visibility.Collapsed;
+                TxtAddressHint.Text = "Haiwell Examples: X0, Y0, M0, V0, V100, AI0, AQ0, T0, C0";
+            }
+            else if (PlcConnectionTypeHelper.IsMitsubishi(plcType))
+            {
+                PanelModbusSlave.Visibility = Visibility.Collapsed;
+                TxtAddressHint.Text = "Mitsubishi Examples: X0, Y0, M0, D0, D100, W0, R0, B0";
+            }
+            else if (PlcConnectionTypeHelper.IsIdec(plcType))
+            {
+                PanelModbusSlave.Visibility = Visibility.Collapsed;
+                TxtAddressHint.Text = "IDEC Examples: I0, Q0, M0, D0, D100, T0, C0, R0";
+            }
+            else if (PlcConnectionTypeHelper.IsKeyence(plcType))
+            {
+                PanelModbusSlave.Visibility = Visibility.Collapsed;
+                TxtAddressHint.Text = "Keyence Examples: R0, MR0, LR0, B0, DM0, DM100, EM0, W0";
             }
             else
             {
@@ -87,6 +127,14 @@ namespace NWOPC.Windows
 
             SelectByteOrderInCombo(TagItem.ByteOrder);
             SelectStringFormatInCombo(TagItem.StringFormat);
+            if (TagItem.AllowWrite)
+            {
+                CmbAccessMode.SelectedIndex = 0;
+            }
+            else
+            {
+                CmbAccessMode.SelectedIndex = 1;
+            }
             TxtStringLength.Text = TagItem.StringLength.ToString();
             TxtPollingMs.Text = TagItem.PollingMs.ToString();
             TxtDescription.Text = TagItem.Description;
@@ -189,21 +237,21 @@ namespace NWOPC.Windows
 
             if (string.IsNullOrWhiteSpace(tagName))
             {
-                MessageBox.Show("Tag Name cannot be empty.", "Validation", MessageBoxButton.OK, MessageBoxImage.Warning);
+                ModernMessageBox.Show("Tag Name cannot be empty.", "Validation", MessageBoxButton.OK, MessageBoxImage.Warning);
                 TxtTagName.Focus();
                 return;
             }
 
             if (string.IsNullOrWhiteSpace(address))
             {
-                MessageBox.Show("PLC Address cannot be empty.", "Validation", MessageBoxButton.OK, MessageBoxImage.Warning);
+                ModernMessageBox.Show("PLC Address cannot be empty.", "Validation", MessageBoxButton.OK, MessageBoxImage.Warning);
                 TxtAddress.Focus();
                 return;
             }
 
             if (_isDuplicateTagName != null && _isDuplicateTagName(tagName, TagItem.Id))
             {
-                MessageBox.Show("Tag Name '" + tagName + "' already exists in this PLC.", "Duplicate Tag", MessageBoxButton.OK, MessageBoxImage.Warning);
+                ModernMessageBox.Show("Tag Name '" + tagName + "' already exists in this PLC.", "Duplicate Tag", MessageBoxButton.OK, MessageBoxImage.Warning);
                 TxtTagName.Focus();
                 return;
             }
@@ -211,7 +259,7 @@ namespace NWOPC.Windows
             int pollingMs;
             if (!int.TryParse(TxtPollingMs.Text.Trim(), out pollingMs) || pollingMs < 20 || pollingMs > 60000)
             {
-                MessageBox.Show("Polling (ms) must be a number between 20 and 60000.", "Validation", MessageBoxButton.OK, MessageBoxImage.Warning);
+                ModernMessageBox.Show("Polling (ms) must be a number between 20 and 60000.", "Validation", MessageBoxButton.OK, MessageBoxImage.Warning);
                 TxtPollingMs.Focus();
                 return;
             }
@@ -251,7 +299,7 @@ namespace NWOPC.Windows
                 int strLen;
                 if (!int.TryParse(TxtStringLength.Text.Trim(), out strLen) || strLen < 1 || strLen > 255)
                 {
-                    MessageBox.Show("String Length must be a number between 1 and 255.", "Validation", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    ModernMessageBox.Show("String Length must be a number between 1 and 255.", "Validation", MessageBoxButton.OK, MessageBoxImage.Warning);
                     TxtStringLength.Focus();
                     return;
                 }
@@ -281,7 +329,7 @@ namespace NWOPC.Windows
                 byte slaveId;
                 if (!byte.TryParse(TxtSlaveId.Text.Trim(), out slaveId) || slaveId < 1 || slaveId > 247)
                 {
-                    MessageBox.Show("Slave ID must be a number between 1 and 247.", "Validation", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    ModernMessageBox.Show("Slave ID must be a number between 1 and 247.", "Validation", MessageBoxButton.OK, MessageBoxImage.Warning);
                     TxtSlaveId.Focus();
                     return;
                 }
@@ -301,6 +349,16 @@ namespace NWOPC.Windows
             TagItem.PollingMs = pollingMs;
             TagItem.Description = TxtDescription.Text.Trim();
             TagItem.IsActive = (ChkActive.IsChecked == true);
+
+            ComboBoxItem accessItem = CmbAccessMode.SelectedItem as ComboBoxItem;
+            if (accessItem != null && string.Equals(Convert.ToString(accessItem.Tag), "False", StringComparison.OrdinalIgnoreCase))
+            {
+                TagItem.AllowWrite = false;
+            }
+            else
+            {
+                TagItem.AllowWrite = true;
+            }
 
             DialogResult = true;
             Close();

@@ -44,6 +44,8 @@ namespace NWOPC.Services
             public CancellationTokenSource Cts { get; set; }
             public Task PollTask { get; set; }
             public readonly object ClientLock = new object();
+            public int PendingWritesCount = 0;
+            public readonly ManualResetEventSlim NoPendingWritesEvent = new ManualResetEventSlim(true);
         }
 
         public PlcRuntimeManager(SqliteRepository repository)
@@ -706,6 +708,46 @@ namespace NWOPC.Services
             return true;
         }
 
+        public bool MovePlcToGroup(int plcId, int targetGroupId, out string errorMessage)
+        {
+            errorMessage = string.Empty;
+
+            PlcDeviceConfig plc = GetPlcById(plcId);
+            if (plc == null)
+            {
+                errorMessage = "PLC not found.";
+                return false;
+            }
+
+            PlcGroupConfig targetGroup = GetGroupById(targetGroupId);
+            if (targetGroup == null)
+            {
+                errorMessage = "Target PLC Group not found.";
+                return false;
+            }
+
+            if (plc.GroupId == targetGroup.Id)
+            {
+                return true;
+            }
+
+            PlcDeviceConfig copyForDb = plc.Clone();
+            copyForDb.GroupId = targetGroup.Id;
+            copyForDb.GroupName = targetGroup.Name;
+            _repository.UpdatePlc(copyForDb);
+
+            lock (_syncLock)
+            {
+                plc.GroupId = targetGroup.Id;
+                plc.GroupName = targetGroup.Name;
+            }
+
+            Log("Moved PLC '" + plc.Name + "' to group '" + targetGroup.Name + "'.");
+            OnPlcStateChanged?.Invoke(plc);
+            OnTagsCollectionChanged?.Invoke();
+            return true;
+        }
+
         public void DeletePlc(int plcId)
         {
             StopPlc(plcId);
@@ -858,6 +900,7 @@ namespace NWOPC.Services
                         _allTags[i].PollingMs = updatedTag.PollingMs;
                         _allTags[i].Description = updatedTag.Description;
                         _allTags[i].IsActive = updatedTag.IsActive;
+                        _allTags[i].AllowWrite = updatedTag.AllowWrite;
                         break;
                     }
                 }
@@ -1231,6 +1274,106 @@ namespace NWOPC.Services
                     config.ZeroBasedAddressing,
                     config.AutoReconnect);
             }
+            else if (config.ConnectionType == PlcConnectionType.HaiwellTcp)
+            {
+                client = new NWHaiwellTcp(
+                    config.IpAddress,
+                    config.Port,
+                    config.DefaultSlaveId,
+                    config.AutoReconnect);
+            }
+            else if (config.ConnectionType == PlcConnectionType.MitsubishiFx5u)
+            {
+                client = new NWMitsubishiFX5UEthernet(
+                    config.IpAddress,
+                    config.Port,
+                    config.AutoReconnect);
+            }
+            else if (config.ConnectionType == PlcConnectionType.MitsubishiFx3u)
+            {
+                client = new NWMitsubishiFX3UEthernet(
+                    config.IpAddress,
+                    config.Port,
+                    config.AutoReconnect);
+            }
+            else if (config.ConnectionType == PlcConnectionType.MitsubishiMelsecQTcp)
+            {
+                client = new NWMitsubishiQJ71E71Ethernet(
+                    config.IpAddress,
+                    config.Port,
+                    config.AutoReconnect,
+                    false);
+            }
+            else if (config.ConnectionType == PlcConnectionType.MitsubishiMelsecQUdp)
+            {
+                client = new NWMitsubishiQJ71E71Ethernet(
+                    config.IpAddress,
+                    config.Port,
+                    config.AutoReconnect,
+                    true);
+            }
+            else if (config.ConnectionType == PlcConnectionType.MitsubishiGxSimulator2)
+            {
+                int logicalStation = 1;
+                if (config.DefaultSlaveId > 0)
+                {
+                    logicalStation = config.DefaultSlaveId;
+                }
+
+                NetToGXSim2.Core.GxSimulatorEngine gxSim2 = new NetToGXSim2.Core.GxSimulatorEngine(logicalStation);
+                gxSim2.AutoReconnect = config.AutoReconnect;
+                client = gxSim2;
+            }
+            else if (config.ConnectionType == PlcConnectionType.MitsubishiGxSimulator3)
+            {
+                int logicalStation = 1;
+                if (config.DefaultSlaveId > 0)
+                {
+                    logicalStation = config.DefaultSlaveId;
+                }
+
+                NetToGXSim3.Core.GxSimulatorEngine gxSim3 = new NetToGXSim3.Core.GxSimulatorEngine(logicalStation);
+                gxSim3.AutoReconnect = config.AutoReconnect;
+                client = gxSim3;
+            }
+            else if (config.ConnectionType == PlcConnectionType.IdecFc6aTcp)
+            {
+                client = new NWIdecFC6ATcp(
+                    config.IpAddress,
+                    config.Port,
+                    config.DefaultSlaveId,
+                    config.AutoReconnect);
+            }
+            else if (config.ConnectionType == PlcConnectionType.IdecMicroSmartTcp)
+            {
+                client = new NWIdecMicroSmartTcp(
+                    config.IpAddress,
+                    config.Port,
+                    config.DefaultSlaveId,
+                    config.AutoReconnect);
+            }
+            else if (config.ConnectionType == PlcConnectionType.IdecMicroTcp)
+            {
+                client = new NWIdecMicroTcp(
+                    config.IpAddress,
+                    config.Port,
+                    config.DefaultSlaveId,
+                    config.AutoReconnect);
+            }
+            else if (config.ConnectionType == PlcConnectionType.KeyenceTcp)
+            {
+                client = new NWKeyenceTcp(
+                    config.IpAddress,
+                    config.Port,
+                    config.AutoReconnect);
+            }
+            else if (config.ConnectionType == PlcConnectionType.KeyenceUdp)
+            {
+                client = new NWKeyenceUdp(
+                    config.IpAddress,
+                    config.Port,
+                    config.AutoReconnect);
+            }
             else
             {
                 OmronSimulatorEngine sim = new OmronSimulatorEngine();
@@ -1297,6 +1440,19 @@ namespace NWOPC.Services
                         if (token.IsCancellationRequested)
                         {
                             break;
+                        }
+
+                        // Beri prioritas penuh pada perintah write dari SCADA sebelum membaca tag berikutnya
+                        if (Volatile.Read(ref worker.PendingWritesCount) > 0)
+                        {
+                            try
+                            {
+                                worker.NoPendingWritesEvent.Wait(5000, token);
+                            }
+                            catch (OperationCanceledException)
+                            {
+                                break;
+                            }
                         }
 
                         OpcTagItem tag = plcTags[i];
@@ -1448,6 +1604,28 @@ namespace NWOPC.Services
 
             for (int attempt = 1; attempt <= maxAttempts; attempt++)
             {
+                if (worker.Cts != null && worker.Cts.IsCancellationRequested)
+                {
+                    return false;
+                }
+
+                if (Volatile.Read(ref worker.PendingWritesCount) > 0)
+                {
+                    try
+                    {
+                        CancellationToken waitToken = CancellationToken.None;
+                        if (worker.Cts != null)
+                        {
+                            waitToken = worker.Cts.Token;
+                        }
+                        worker.NoPendingWritesEvent.Wait(5000, waitToken);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        return false;
+                    }
+                }
+
                 try
                 {
                     lock (worker.ClientLock)
@@ -1582,6 +1760,12 @@ namespace NWOPC.Services
                 return false;
             }
 
+            if (!tag.AllowWrite)
+            {
+                errorMessage = "Tag '" + tag.TagName + "' is configured as Read Only.";
+                return false;
+            }
+
             PlcWorkerContext worker = null;
             lock (_syncLock)
             {
@@ -1594,6 +1778,8 @@ namespace NWOPC.Services
                 return false;
             }
 
+            Interlocked.Increment(ref worker.PendingWritesCount);
+            worker.NoPendingWritesEvent.Reset();
             try
             {
                 lock (worker.ClientLock)
@@ -1694,6 +1880,13 @@ namespace NWOPC.Services
             {
                 errorMessage = ex.Message;
                 return false;
+            }
+            finally
+            {
+                if (Interlocked.Decrement(ref worker.PendingWritesCount) <= 0)
+                {
+                    worker.NoPendingWritesEvent.Set();
+                }
             }
         }
 

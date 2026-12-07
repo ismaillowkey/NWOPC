@@ -69,6 +69,8 @@ namespace NWOPC.OpcDa
             OnStateChanged?.Invoke();
         }
 
+        public string ServiceName { get; set; }
+
         public void StartServer()
         {
             if (_isRunning)
@@ -86,7 +88,7 @@ namespace NWOPC.OpcDa
                 }
 
                 string regErr;
-                OpcRegistryHelper.RegisterServer(exePath, out regErr);
+                OpcRegistryHelper.RegisterServer(exePath, out regErr, ServiceName);
 
                 Guid clsid = OpcDaConstants.CLSID_NwOpcDa;
                 int hr = OpcRegistryHelper.CoRegisterClassObject(
@@ -95,6 +97,15 @@ namespace NWOPC.OpcDa
                     OpcRegistryHelper.CLSCTX_LOCAL_SERVER | OpcRegistryHelper.CLSCTX_REMOTE_SERVER,
                     OpcRegistryHelper.REGCLS_MULTIPLEUSE,
                     out _comCookie);
+
+                if (hr < 0 || _comCookie == 0)
+                {
+                    _comCookie = 0;
+                    _isRunning = false;
+                    Log("Failed to register OPC DA COM ClassObject (HR: 0x" + hr.ToString("X8") + ").");
+                    OnStateChanged?.Invoke();
+                    return;
+                }
 
                 _startTime = DateTime.UtcNow;
                 _isRunning = true;
@@ -106,7 +117,10 @@ namespace NWOPC.OpcDa
             }
             catch (Exception ex)
             {
+                _comCookie = 0;
+                _isRunning = false;
                 Log("Failed to start OPC DA Server: " + ex.Message);
+                OnStateChanged?.Invoke();
             }
         }
 
@@ -767,7 +781,14 @@ namespace NWOPC.OpcDa
                 }
                 else if (propID == 5)
                 {
-                    val = 3;
+                    if (tag.AllowWrite)
+                    {
+                        val = 3;
+                    }
+                    else
+                    {
+                        val = 1;
+                    }
                 }
                 else if (propID == 6)
                 {
@@ -829,6 +850,15 @@ namespace NWOPC.OpcDa
         private readonly object _lock = new object();
         private int _nextItemHandle = 1000;
         private int _nextCallbackCookie = 1;
+        private int _nextCancelId = 1;
+        private readonly HashSet<int> _pendingCancelIds = new HashSet<int>();
+
+        private sealed class AsyncWriteRequestItem
+        {
+            public int ClientHandle { get; set; }
+            public OpcTagItem Tag { get; set; }
+            public object Value { get; set; }
+        }
 
         public class OpcGroupItemEntry
         {
@@ -969,7 +999,14 @@ namespace NWOPC.OpcDa
 
                         res.hServer = hItem;
                         res.vtCanonicalDataType = GetVarType(tag.DataType);
-                        res.dwAccessRights = 3;
+                        if (tag.AllowWrite)
+                        {
+                            res.dwAccessRights = 3;
+                        }
+                        else
+                        {
+                            res.dwAccessRights = 1;
+                        }
 
                         Marshal.StructureToPtr(res, (IntPtr)((long)ppAddResults + i * resSize), false);
                         Marshal.WriteInt32(ppErrors, i * 4, OpcDaConstants.S_OK);
@@ -1016,7 +1053,14 @@ namespace NWOPC.OpcDa
                     if (tag != null)
                     {
                         res.vtCanonicalDataType = GetVarType(tag.DataType);
-                        res.dwAccessRights = 3;
+                        if (tag.AllowWrite)
+                        {
+                            res.dwAccessRights = 3;
+                        }
+                        else
+                        {
+                            res.dwAccessRights = 1;
+                        }
                         Marshal.StructureToPtr(res, (IntPtr)((long)ppValidationResults + i * resSize), false);
                         Marshal.WriteInt32(ppErrors, i * 4, OpcDaConstants.S_OK);
                     }
@@ -1173,6 +1217,12 @@ namespace NWOPC.OpcDa
                     OpcGroupItemEntry entry;
                     if (_items.TryGetValue(hServer, out entry))
                     {
+                        if (entry.Tag != null && !entry.Tag.AllowWrite)
+                        {
+                            Marshal.WriteInt32(ppErrors, i * 4, OpcDaConstants.OPC_E_BADRIGHTS);
+                            continue;
+                        }
+
                         try
                         {
                             object val = Marshal.GetObjectForNativeVariant(pVal);
@@ -1206,24 +1256,21 @@ namespace NWOPC.OpcDa
 
         public int Read(int dwCount, IntPtr phServer, int dwTransactionID, out int pdwCancelID, out IntPtr ppErrors)
         {
-            if (dwTransactionID != 0)
-            {
-                pdwCancelID = dwTransactionID;
-            }
-            else
-            {
-                pdwCancelID = 1;
-            }
+            int cancelId = Interlocked.Increment(ref _nextCancelId);
+            pdwCancelID = cancelId;
 
             ppErrors = Marshal.AllocCoTaskMem(dwCount * 4);
+            List<OpcGroupItemEntry> validItems = new List<OpcGroupItemEntry>();
 
             lock (_lock)
             {
                 for (int i = 0; i < dwCount; i++)
                 {
                     int hServer = Marshal.ReadInt32(phServer, i * 4);
-                    if (_items.ContainsKey(hServer))
+                    OpcGroupItemEntry entry;
+                    if (_items.TryGetValue(hServer, out entry))
                     {
+                        validItems.Add(entry);
                         Marshal.WriteInt32(ppErrors, i * 4, OpcDaConstants.S_OK);
                     }
                     else
@@ -1231,44 +1278,110 @@ namespace NWOPC.OpcDa
                         Marshal.WriteInt32(ppErrors, i * 4, OpcDaConstants.OPC_E_INVALIDHANDLE);
                     }
                 }
+
+                if (validItems.Count > 0)
+                {
+                    _pendingCancelIds.Add(cancelId);
+                }
             }
 
-            ThreadPool.QueueUserWorkItem(_ => SendNotification(dwTransactionID, true));
+            if (validItems.Count > 0)
+            {
+                ThreadPool.QueueUserWorkItem(_ => ProcessAsyncRead(cancelId, dwTransactionID, validItems));
+            }
             return OpcDaConstants.S_OK;
         }
 
         public int Write(int dwCount, IntPtr phServer, IntPtr pItemValues, int dwTransactionID, out int pdwCancelID, out IntPtr ppErrors)
         {
-            if (dwTransactionID != 0)
+            int cancelId = Interlocked.Increment(ref _nextCancelId);
+            pdwCancelID = cancelId;
+
+            ppErrors = Marshal.AllocCoTaskMem(dwCount * 4);
+            List<AsyncWriteRequestItem> validRequests = new List<AsyncWriteRequestItem>();
+
+            lock (_lock)
             {
-                pdwCancelID = dwTransactionID;
-            }
-            else
-            {
-                pdwCancelID = 1;
+                for (int i = 0; i < dwCount; i++)
+                {
+                    int hServer = Marshal.ReadInt32(phServer, i * 4);
+                    IntPtr pVal = (IntPtr)((long)pItemValues + i * 16);
+
+                    OpcGroupItemEntry entry;
+                    if (_items.TryGetValue(hServer, out entry))
+                    {
+                        if (entry.Tag != null && !entry.Tag.AllowWrite)
+                        {
+                            Marshal.WriteInt32(ppErrors, i * 4, OpcDaConstants.OPC_E_BADRIGHTS);
+                            continue;
+                        }
+
+                        try
+                        {
+                            object val = Marshal.GetObjectForNativeVariant(pVal);
+                            AsyncWriteRequestItem req = new AsyncWriteRequestItem();
+                            req.ClientHandle = entry.ClientHandle;
+                            req.Tag = entry.Tag;
+                            req.Value = val;
+                            validRequests.Add(req);
+                            Marshal.WriteInt32(ppErrors, i * 4, OpcDaConstants.S_OK);
+                        }
+                        catch
+                        {
+                            Marshal.WriteInt32(ppErrors, i * 4, OpcDaConstants.OPC_E_BADTYPE);
+                        }
+                    }
+                    else
+                    {
+                        Marshal.WriteInt32(ppErrors, i * 4, OpcDaConstants.OPC_E_INVALIDHANDLE);
+                    }
+                }
+
+                if (validRequests.Count > 0)
+                {
+                    _pendingCancelIds.Add(cancelId);
+                }
             }
 
-            return Write(dwCount, phServer, pItemValues, out ppErrors);
+            if (validRequests.Count > 0)
+            {
+                ThreadPool.QueueUserWorkItem(_ => ProcessAsyncWrite(cancelId, dwTransactionID, validRequests));
+            }
+            return OpcDaConstants.S_OK;
         }
 
         public int Refresh2(OPCDATASOURCE dwSource, int dwTransactionID, out int pdwCancelID)
         {
-            if (dwTransactionID != 0)
+            int cancelId = Interlocked.Increment(ref _nextCancelId);
+            pdwCancelID = cancelId;
+
+            lock (_lock)
             {
-                pdwCancelID = dwTransactionID;
-            }
-            else
-            {
-                pdwCancelID = 1;
+                _pendingCancelIds.Add(cancelId);
             }
 
-            ThreadPool.QueueUserWorkItem(_ => SendNotification(dwTransactionID, true));
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                if (!ConsumePendingTransaction(cancelId))
+                {
+                    SendCancelComplete(dwTransactionID);
+                    return;
+                }
+                SendNotification(dwTransactionID, true);
+            });
             return OpcDaConstants.S_OK;
         }
 
         public int Cancel2(int dwCancelID)
         {
-            return OpcDaConstants.S_OK;
+            lock (_lock)
+            {
+                if (_pendingCancelIds.Remove(dwCancelID))
+                {
+                    return OpcDaConstants.S_OK;
+                }
+            }
+            return OpcDaConstants.E_FAIL;
         }
 
         public int SetEnable(bool bEnable)
@@ -1287,23 +1400,22 @@ namespace NWOPC.OpcDa
 
         #region IOPCDataCallback Dispatcher
 
-        public void SendNotification(int dwTransid, bool isRefresh)
+        private bool ConsumePendingTransaction(int cancelId)
         {
-            if (!_asyncEnabled)
+            lock (_lock)
             {
-                return;
+                return _pendingCancelIds.Remove(cancelId);
             }
-            if (!IsActive && !isRefresh)
-            {
-                return;
-            }
+        }
 
+        private List<IOPCDataCallback> GetRegisteredCallbacks()
+        {
             List<IOPCDataCallback> sinks = new List<IOPCDataCallback>();
             lock (_lock)
             {
                 if (_callbacks.Count == 0)
                 {
-                    return;
+                    return sinks;
                 }
                 foreach (object sinkObj in _callbacks.Values)
                 {
@@ -1314,8 +1426,100 @@ namespace NWOPC.OpcDa
                     }
                 }
             }
+            return sinks;
+        }
 
-            if (sinks.Count == 0)
+        private void SendCancelComplete(int dwTransactionId)
+        {
+            List<IOPCDataCallback> sinks = GetRegisteredCallbacks();
+            for (int i = 0; i < sinks.Count; i++)
+            {
+                try
+                {
+                    sinks[i].OnCancelComplete(dwTransactionId, ClientHandle);
+                }
+                catch
+                {
+                    // Abaikan error callback pada client yang sudah putus
+                }
+            }
+        }
+
+        private void ProcessAsyncRead(int cancelId, int dwTransactionId, List<OpcGroupItemEntry> items)
+        {
+            if (!ConsumePendingTransaction(cancelId))
+            {
+                SendCancelComplete(dwTransactionId);
+                return;
+            }
+
+            DispatchItemsCallback(dwTransactionId, items, isReadComplete: true);
+        }
+
+        private void ProcessAsyncWrite(int cancelId, int dwTransactionId, List<AsyncWriteRequestItem> requests)
+        {
+            if (!ConsumePendingTransaction(cancelId))
+            {
+                SendCancelComplete(dwTransactionId);
+                return;
+            }
+
+            List<IOPCDataCallback> sinks = GetRegisteredCallbacks();
+            if (sinks.Count == 0 || requests == null || requests.Count == 0)
+            {
+                return;
+            }
+
+            int count = requests.Count;
+            IntPtr pClients = Marshal.AllocCoTaskMem(count * 4);
+            IntPtr pErrors = Marshal.AllocCoTaskMem(count * 4);
+            int hrMasterErr = OpcDaConstants.S_OK;
+
+            try
+            {
+                for (int i = 0; i < count; i++)
+                {
+                    AsyncWriteRequestItem req = requests[i];
+                    Marshal.WriteInt32(pClients, i * 4, req.ClientHandle);
+
+                    bool ok = _server.WriteTagToPlc(req.Tag, req.Value);
+                    if (ok)
+                    {
+                        Marshal.WriteInt32(pErrors, i * 4, OpcDaConstants.S_OK);
+                    }
+                    else
+                    {
+                        Marshal.WriteInt32(pErrors, i * 4, OpcDaConstants.E_FAIL);
+                        hrMasterErr = OpcDaConstants.S_FALSE;
+                    }
+                }
+
+                for (int i = 0; i < sinks.Count; i++)
+                {
+                    try
+                    {
+                        sinks[i].OnWriteComplete(dwTransactionId, ClientHandle, hrMasterErr, count, pClients, pErrors);
+                    }
+                    catch
+                    {
+                        // Abaikan error callback pada client yang sudah putus
+                    }
+                }
+            }
+            finally
+            {
+                Marshal.FreeCoTaskMem(pClients);
+                Marshal.FreeCoTaskMem(pErrors);
+            }
+        }
+
+        public void SendNotification(int dwTransid, bool isRefresh)
+        {
+            if (!_asyncEnabled)
+            {
+                return;
+            }
+            if (!IsActive && !isRefresh)
             {
                 return;
             }
@@ -1332,12 +1536,23 @@ namespace NWOPC.OpcDa
                 }
             }
 
-            if (activeItems.Count == 0)
+            DispatchItemsCallback(dwTransid, activeItems, isReadComplete: false);
+        }
+
+        private void DispatchItemsCallback(int dwTransid, List<OpcGroupItemEntry> items, bool isReadComplete)
+        {
+            if (items == null || items.Count == 0)
             {
                 return;
             }
 
-            int count = activeItems.Count;
+            List<IOPCDataCallback> sinks = GetRegisteredCallbacks();
+            if (sinks.Count == 0)
+            {
+                return;
+            }
+
+            int count = items.Count;
             int variantSize = 16;
             int filetimeSize = 8;
 
@@ -1355,7 +1570,7 @@ namespace NWOPC.OpcDa
             {
                 for (int i = 0; i < count; i++)
                 {
-                    OpcGroupItemEntry entry = activeItems[i];
+                    OpcGroupItemEntry entry = items[i];
                     OpcTagItem tag = entry.Tag;
 
                     Marshal.WriteInt32(pClients, i * 4, entry.ClientHandle);
@@ -1394,7 +1609,14 @@ namespace NWOPC.OpcDa
                 {
                     try
                     {
-                        sinks[i].OnDataChange(dwTransid, ClientHandle, hrMasterQuality, hrMasterError, count, pClients, pValues, pQualities, pTimeStamps, pErrors);
+                        if (isReadComplete)
+                        {
+                            sinks[i].OnReadComplete(dwTransid, ClientHandle, hrMasterQuality, hrMasterError, count, pClients, pValues, pQualities, pTimeStamps, pErrors);
+                        }
+                        else
+                        {
+                            sinks[i].OnDataChange(dwTransid, ClientHandle, hrMasterQuality, hrMasterError, count, pClients, pValues, pQualities, pTimeStamps, pErrors);
+                        }
                     }
                     catch
                     {

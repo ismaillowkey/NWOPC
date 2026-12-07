@@ -40,14 +40,14 @@ namespace NWOPC.Windows
             string name = TxtGroupName.Text.Trim();
             if (string.IsNullOrWhiteSpace(name))
             {
-                MessageBox.Show("Group Name cannot be empty.", "Validation", MessageBoxButton.OK, MessageBoxImage.Warning);
+                ModernMessageBox.Show("Group Name cannot be empty.", "Validation", MessageBoxButton.OK, MessageBoxImage.Warning);
                 TxtGroupName.Focus();
                 return;
             }
 
             if (_isDuplicateName != null && _isDuplicateName(name, _excludeGroupId))
             {
-                MessageBox.Show("Group Name '" + name + "' already exists.", "Duplicate Group Name", MessageBoxButton.OK, MessageBoxImage.Warning);
+                ModernMessageBox.Show("Group Name '" + name + "' already exists.", "Duplicate Group Name", MessageBoxButton.OK, MessageBoxImage.Warning);
                 TxtGroupName.Focus();
                 return;
             }
